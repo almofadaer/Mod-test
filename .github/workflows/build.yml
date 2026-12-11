@@ -16,8 +16,14 @@ jobs:
         run: |
           mkdir -p "$HOME/.local/bin"
           LATEST_URL=$(curl -sSL https://api.github.com/repos/geode-sdk/cli/releases/latest \
-            | grep -oE "https://[^\"]+linux[^\"]*\.(tar\.gz|zip)" \
+            | grep -oE "https://[^\"]+linux[^\"]*(x86_64|amd64|x64)[^\"]*\.(tar\.gz|zip)" \
             | head -n 1)
+          if [ -z "$LATEST_URL" ]; then
+            LATEST_URL=$(curl -sSL https://api.github.com/repos/geode-sdk/cli/releases/latest \
+              | grep -oE "https://[^\"]+linux[^\"]*\.(tar\.gz|zip)" \
+              | grep -viE "arm|aarch64" \
+              | head -n 1)
+          fi
           echo "Downloading: $LATEST_URL"
           curl -sSL "$LATEST_URL" -o /tmp/geode-cli.archive
           case "$LATEST_URL" in
