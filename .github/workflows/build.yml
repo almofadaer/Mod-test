@@ -30,9 +30,11 @@ jobs:
       - name: Setup Geode Profile and SDK
         run: |
           mkdir -p "$HOME/geode-sdk"
+          geode config set current-profile "almofadaer" || true
+          geode config set default-developer "almofadaer" || true
+          geode config set sdk-path "$HOME/geode-sdk" || true
           geode config list || true
-          geode config set --help || true
-          geode sdk install "$HOME/geode-sdk" || geode sdk install --force "$HOME/geode-sdk"
+          geode sdk install --force "$HOME/geode-sdk"
           geode sdk set-load-path || true
 
       - name: Build for Android
