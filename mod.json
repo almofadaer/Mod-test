@@ -1,0 +1,15 @@
+{
+	"$schema": "https://raw.githubusercontent.com/geode-sdk/geode/main/mod.schema.json",
+	"geode": "6.0.0",
+	"gd": {
+		"android": "2.209",
+		"win": "2.209",
+		"mac": "2.209",
+		"ios": "2.209"
+	},
+	"id": "almofadaer.mod-test",
+	"name": "Mod Test",
+	"version": "v1.0.0",
+	"developer": "almofadaer",
+	"description": "Mostra um popup customizado ao clicar no botão de notícias."
+}
