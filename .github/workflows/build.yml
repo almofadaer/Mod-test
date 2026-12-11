@@ -29,7 +29,10 @@ jobs:
 
       - name: Setup Geode Profile and SDK
         run: |
-          printf "almofadaer\n\n\n\n\n\n\n\n" | geode config setup || true
+          geode config --help || true
+          geode config setup --help || true
+          geode sdk install v6.0.0 --help || true
+          printf "almofadaer\nandroid\n\n\n\n\n" | geode config setup || true
           geode sdk install v6.0.0
           geode sdk set-load-path
 
