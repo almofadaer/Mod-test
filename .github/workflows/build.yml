@@ -3,7 +3,6 @@ name: Build Geode Mod
 on:
   push:
     branches: [ main, master ]
-  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -15,20 +14,37 @@ jobs:
 
       - name: Install Geode CLI
         run: |
-          curl -sSL https://geode-sdk.org/install.sh | bash
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          mkdir -p "$HOME/.local/bin"
+          LATEST_URL=$(curl -sSL https://api.github.com/repos/geode-sdk/cli/releases/latest \
+            | grep -oE "https://[^\"]+linux[^\"]*\.(tar\.gz|zip)" \
+            | head -n 1)
+          echo "Downloading: $LATEST_URL"
+          curl -sSL "$LATEST_URL" -o /tmp/geode-cli.archive
+          case "$LATEST_URL" in
+            *.tar.gz) tar -xzf /tmp/geode-cli.archive -C "$HOME/.local/bin" ;;
+            *.zip) unzip -q /tmp/geode-cli.archive -d "$HOME/.local/bin" ;;
+          esac
+          find "$HOME/.local/bin" -name "geode" -type f -exec chmod +x {} \;
+          if [ ! -f "$HOME/.local/bin/geode" ]; then
+            FOUND_BIN=$(find "$HOME/.local/bin" -name "geode" -type f | head -n 1)
+            [ -n "$FOUND_BIN" ] && mv "$FOUND_BIN" "$HOME/.local/bin/geode"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/geode" --version
 
       - name: Setup Geode SDK
         run: |
           geode sdk install v6.0.0
           geode sdk set-load-path
 
-      - name: Build for Android (arm64-v8a)
+      - name: Build for Android
         run: geode build --platform android64
 
-      - name: Upload Android 64 artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
           name: mod-android64
-          path: build/*.geode
-          
+          path: |
+            build/**/*.geode
+            build/*.geode
+            
