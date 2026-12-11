@@ -30,6 +30,11 @@ jobs:
       - name: Setup Geode Profile and SDK
         run: |
           mkdir -p "$HOME/geode-sdk"
+          echo "HOME=$HOME"
+          ls -la "$HOME/.local/share" 2>/dev/null || true
+          ls -la "$HOME/.config" 2>/dev/null || true
+          geode config setup --help || true
+          printf "almofadaer\n\n\n\n\n" | geode config setup || true
           geode config set current-profile "almofadaer" || true
           geode config set default-developer "almofadaer" || true
           geode config set sdk-path "$HOME/geode-sdk" || true
