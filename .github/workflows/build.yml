@@ -15,17 +15,26 @@ jobs:
       - name: Install Geode CLI
         run: |
           mkdir -p "$HOME/.local/bin"
-          LATEST_URL=$(curl -sSL https://api.github.com/repos/geode-sdk/cli/releases/latest \
-            | grep -oE "https://[^\"]+linux[^\"]*(x86_64|amd64|x64)[^\"]*\.(tar\.gz|zip)" \
-            | head -n 1)
+          LATEST_URL=$(python3 -c '
+import json, urllib.request
+req = urllib.request.Request(
+    "https://api.github.com/repos/geode-sdk/cli/releases/latest",
+    headers={"User-Agent": "github-actions"}
+)
+data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+urls = [a.get("browser_download_url", "") for a in data.get("assets", [])]
+linux_urls = [u for u in urls if "linux" in u.lower() and u.lower().endswith((".zip", ".tar.gz"))]
+preferred = [u for u in linux_urls if any(k in u.lower() for k in ("x86_64", "amd64", "x64"))]
+fallback = [u for u in linux_urls if not any(k in u.lower() for k in ("arm", "aarch64"))]
+pick = preferred[0] if preferred else (fallback[0] if fallback else "")
+print(pick)
+')
           if [ -z "$LATEST_URL" ]; then
-            LATEST_URL=$(curl -sSL https://api.github.com/repos/geode-sdk/cli/releases/latest \
-              | grep -oE "https://[^\"]+linux[^\"]*\.(tar\.gz|zip)" \
-              | grep -viE "arm|aarch64" \
-              | head -n 1)
+            echo "Erro: não foi encontrado pacote Linux x86_64 nas releases do CLI."
+            exit 1
           fi
           echo "Downloading: $LATEST_URL"
-          curl -sSL "$LATEST_URL" -o /tmp/geode-cli.archive
+          curl -fSL "$LATEST_URL" -o /tmp/geode-cli.archive
           case "$LATEST_URL" in
             *.tar.gz) tar -xzf /tmp/geode-cli.archive -C "$HOME/.local/bin" ;;
             *.zip) unzip -q /tmp/geode-cli.archive -d "$HOME/.local/bin" ;;
@@ -40,7 +49,7 @@ jobs:
 
       - name: Setup Geode Profile and SDK
         run: |
-          printf "almofadaer\n\n\n\n\n\n\n\n" | geode config setup || yes "" | geode config setup || true
+          printf "almofadaer\n\n\n\n\n\n\n\n" | geode config setup || true
           geode sdk install v6.0.0
           geode sdk set-load-path
 
