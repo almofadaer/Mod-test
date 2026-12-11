@@ -15,35 +15,15 @@ jobs:
       - name: Install Geode CLI
         run: |
           mkdir -p "$HOME/.local/bin"
-          LATEST_URL=$(python3 -c '
-import json, urllib.request
-req = urllib.request.Request(
-    "https://api.github.com/repos/geode-sdk/cli/releases/latest",
-    headers={"User-Agent": "github-actions"}
-)
-data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
-urls = [a.get("browser_download_url", "") for a in data.get("assets", [])]
-linux_urls = [u for u in urls if "linux" in u.lower() and u.lower().endswith((".zip", ".tar.gz"))]
-preferred = [u for u in linux_urls if any(k in u.lower() for k in ("x86_64", "amd64", "x64"))]
-fallback = [u for u in linux_urls if not any(k in u.lower() for k in ("arm", "aarch64"))]
-pick = preferred[0] if preferred else (fallback[0] if fallback else "")
-print(pick)
-')
-          if [ -z "$LATEST_URL" ]; then
-            echo "Erro: não foi encontrado pacote Linux x86_64 nas releases do CLI."
-            exit 1
+          curl -sSL "https://api.github.com/repos/geode-sdk/cli/releases/latest" -o /tmp/release.json
+          ASSET_URL=$(grep -oE 'https://[^"]+/releases/download/[^"]+/geode-cli-[^"]*-linux\.zip' /tmp/release.json | head -n 1)
+          if [ -z "$ASSET_URL" ]; then
+            ASSET_URL=$(grep -oE 'https://[^"]+/releases/download/[^"]+/geode-cli-[^"]*-linux-x86_64\.zip' /tmp/release.json | head -n 1)
           fi
-          echo "Downloading: $LATEST_URL"
-          curl -fSL "$LATEST_URL" -o /tmp/geode-cli.archive
-          case "$LATEST_URL" in
-            *.tar.gz) tar -xzf /tmp/geode-cli.archive -C "$HOME/.local/bin" ;;
-            *.zip) unzip -q /tmp/geode-cli.archive -d "$HOME/.local/bin" ;;
-          esac
-          find "$HOME/.local/bin" -name "geode" -type f -exec chmod +x {} \;
-          if [ ! -f "$HOME/.local/bin/geode" ]; then
-            FOUND_BIN=$(find "$HOME/.local/bin" -name "geode" -type f | head -n 1)
-            [ -n "$FOUND_BIN" ] && mv "$FOUND_BIN" "$HOME/.local/bin/geode"
-          fi
+          echo "Baixando: $ASSET_URL"
+          curl -fSL "$ASSET_URL" -o /tmp/geode-cli.zip
+          unzip -q /tmp/geode-cli.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/geode"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/geode" --version
 
