@@ -29,12 +29,11 @@ jobs:
 
       - name: Setup Geode Profile and SDK
         run: |
-          geode config --help || true
-          geode config setup --help || true
-          geode sdk install v6.0.0 --help || true
-          printf "almofadaer\nandroid\n\n\n\n\n" | geode config setup || true
-          geode sdk install v6.0.0
-          geode sdk set-load-path
+          mkdir -p "$HOME/geode-sdk"
+          geode config list || true
+          geode config set --help || true
+          geode sdk install "$HOME/geode-sdk" || geode sdk install --force "$HOME/geode-sdk"
+          geode sdk set-load-path || true
 
       - name: Build for Android
         run: geode build --platform android64
