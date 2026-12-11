@@ -38,8 +38,9 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/geode" --version
 
-      - name: Setup Geode SDK
+      - name: Setup Geode Profile and SDK
         run: |
+          printf "almofadaer\n\n\n\n\n\n\n\n" | geode config setup || yes "" | geode config setup || true
           geode sdk install v6.0.0
           geode sdk set-load-path
 
