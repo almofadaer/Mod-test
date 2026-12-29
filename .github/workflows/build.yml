@@ -28,3 +28,14 @@ jobs:
           name: Build-geode-Android64
           path: ${{ steps.build.outputs.build-output }}
           if-no-files-found: error
+
+      - name: Publish latest GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(jq -r '.version' mod.json)"
+          BUILD_FILE="${{ steps.build.outputs.build-output }}"
+          gh release create "$VERSION" "$BUILD_FILE" \
+            --title "Build.geode $VERSION" \
+            --notes "Automated Android64 build of Build.geode." \
+            --latest

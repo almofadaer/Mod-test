@@ -1,12 +1,15 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/utils/web.hpp>
 
 using namespace geode::prelude;
 
 class BuildGeodeWorkspace : public CCLayerColor {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
+    geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
 
     void addProjectEntry(char const* name, char const* detail) {
         auto entry = CCNode::create();
@@ -123,11 +126,101 @@ public:
     }
 
     void onInstallLatest(CCObject*) {
+        using namespace geode::utils::web;
+
         FLAlertLayer::create(
             "Install Latest Build",
-            "The in-game updater is not connected yet. The next step is to add a secure GitHub build and installation flow.",
+            "Checking the latest Build.geode release on GitHub...",
             "OK"
         )->show();
+
+        auto request = WebRequest()
+            .header("Accept", "application/vnd.github+json")
+            .userAgent("Build.geode-Updater")
+            .get("https://api.github.com/repos/almofadaer/Mod-test/releases/latest");
+
+        m_updateTask.spawn(std::move(request), [this](WebResponse response) {
+            if (!response.ok()) {
+                FLAlertLayer::create(
+                    "Update Failed",
+                    "Could not contact GitHub. Check your Internet connection and try again.",
+                    "OK"
+                )->show();
+                return;
+            }
+
+            auto parsed = response.json();
+            if (!parsed) {
+                FLAlertLayer::create("Update Failed", "GitHub returned an invalid release response.", "OK")->show();
+                return;
+            }
+
+            auto assets = parsed.unwrap()["assets"].asArray();
+            if (!assets) {
+                FLAlertLayer::create("Update Failed", "The latest GitHub release has no downloadable assets.", "OK")->show();
+                return;
+            }
+
+            std::string downloadURL;
+            for (auto const& asset : assets.unwrap()) {
+                auto name = asset["name"].asString();
+                auto url = asset["browser_download_url"].asString();
+                if (name && url && name.unwrap().ends_with(".geode")) {
+                    downloadURL = url.unwrap();
+                    break;
+                }
+            }
+
+            if (downloadURL.empty()) {
+                FLAlertLayer::create(
+                    "Update Failed",
+                    "No Android .geode package was found in the latest GitHub release.",
+                    "OK"
+                )->show();
+                return;
+            }
+
+            FLAlertLayer::create(
+                "Downloading Update",
+                "The latest package was found. Downloading and installing it now...",
+                "OK"
+            )->show();
+
+            auto download = WebRequest()
+                .userAgent("Build.geode-Updater")
+                .get(downloadURL);
+
+            m_updateTask.spawn(std::move(download), [this](WebResponse package) {
+                if (!package.ok()) {
+                    FLAlertLayer::create("Update Failed", "The latest .geode package could not be downloaded.", "OK")->show();
+                    return;
+                }
+
+                auto packagePath = geode::Mod::get()->getPackagePath();
+                if (packagePath.empty()) {
+                    FLAlertLayer::create("Install Failed", "Geode did not provide the current mod package path.", "OK")->show();
+                    return;
+                }
+
+                auto installed = package.into(packagePath);
+                if (!installed) {
+                    FLAlertLayer::create(
+                        "Install Failed",
+                        "The new package could not replace the installed mod. Check Geode's folder permissions.",
+                        "OK"
+                    )->show();
+                    return;
+                }
+
+                FLAlertLayer::create(
+                    "Update Installed",
+                    "Build.geode was updated successfully. Geometry Dash will restart to load the new version.",
+                    "OK"
+                )->show();
+
+                geode::utils::game::restart();
+            });
+        });
     }
 
     void onClose(CCObject*) {
