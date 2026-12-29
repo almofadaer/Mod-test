@@ -340,8 +340,12 @@ class BuildGeodeWorkspace : public CCLayer {
 
     void setUpdateProgress(char const* status, float progress) {
         if (!m_progressPanel) return;
+        auto ratio = std::clamp(progress, 0.f, 1.f);
         m_progressLabel->setString(status);
-        m_progressFill->setContentSize({m_progressWidth * progress, 8.f});
+        auto percentText = fmt::format("{}%", static_cast<int>(ratio * 100.f));
+        m_progressPercent->setString(percentText.c_str());
+        m_progressBytes->setString("Update process");
+        m_progressFill->setContentSize({m_progressWidth * ratio, 8.f});
         m_progressPanel->setVisible(true);
     }
 
@@ -481,7 +485,7 @@ public:
 
         auto progressPanelWidth = panelWidth * 0.78f;
         m_progressPanel = CCLayerColor::create(
-            {18, 23, 36, 250},
+            {18, 66, 126, 250},
             progressPanelWidth,
             104.f
         );
@@ -516,7 +520,7 @@ public:
         m_progressPanel->addChild(m_progressPercent);
 
         auto progressTrack = CCLayerColor::create(
-            {65, 72, 88, 255},
+            {8, 42, 86, 255},
             progressPanelWidth - 40.f,
             8.f
         );
@@ -524,7 +528,7 @@ public:
         m_progressPanel->addChild(progressTrack);
 
         m_progressWidth = progressPanelWidth - 40.f;
-        m_progressFill = CCLayerColor::create({76, 170, 255, 255}, 1.f, 8.f);
+        m_progressFill = CCLayerColor::create({110, 220, 255, 255}, 1.f, 8.f);
         m_progressFill->setAnchorPoint({0, 0});
         m_progressFill->setPosition({20.f, 28.f});
         m_progressPanel->addChild(m_progressFill);
