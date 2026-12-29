@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <sstream>
 
 using namespace geode::prelude;
 
@@ -26,11 +27,15 @@ std::string safeKey(std::string value) {
 }
 
 class BuildGeodeApp final : public CCLayer {
-    enum class Page { Home, Editor, Preview, Create };
+    enum class Page { Home, Editor, Preview, Create, Script };
     Page m_page = Page::Home;
     std::vector<std::string> m_projects;
     std::string m_project;
     std::vector<Element> m_elements;
+    std::vector<std::vector<Element>> m_undoStack;
+    std::vector<std::vector<Element>> m_redoStack;
+    std::string m_script;
+    geode::TextInput* m_scriptInput = nullptr;
     int m_selected = -1;
     CCLayer* m_pageRoot = nullptr;
     geode::ScrollLayer* m_scroll = nullptr;
@@ -41,6 +46,19 @@ class BuildGeodeApp final : public CCLayer {
     CCLayer* m_dialog = nullptr;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
+    std::string scriptKey() const { return "bg_project_" + safeKey(m_project) + "_script"; }
+
+    void saveScript() {
+        if (m_project.empty()) return;
+        Mod::get()->setSavedValue(scriptKey(), m_script);
+        Mod::get()->saveData();
+    }
+
+    void recordUndo() {
+        m_undoStack.push_back(m_elements);
+        if (m_undoStack.size() > 40) m_undoStack.erase(m_undoStack.begin());
+        m_redoStack.clear();
+    }
 
     CCMenuItemSpriteExtra* makeButton(char const* text, SEL_MenuHandler callback, int tag = 0, float scale = .52f) {
         auto sprite = ButtonSprite::create(text);
@@ -259,9 +277,11 @@ class BuildGeodeApp final : public CCLayer {
             inspector->addChild(label("Select an element", 12, bodyH - 58.f, .29f));
         }
         auto bottom = CCMenu::create();
-        bottom->addChild(makeButton("Preview", menu_selector(BuildGeodeApp::onPreview), 0, .36f));
-        bottom->addChild(makeButton("Script", menu_selector(BuildGeodeApp::onScript), 0, .36f));
-        bottom->addChild(makeButton("Back to Projects", menu_selector(BuildGeodeApp::onBackHome), 0, .36f));
+        bottom->addChild(makeButton("Undo", menu_selector(BuildGeodeApp::onUndo), 0, .32f));
+        bottom->addChild(makeButton("Redo", menu_selector(BuildGeodeApp::onRedo), 0, .32f));
+        bottom->addChild(makeButton("Preview", menu_selector(BuildGeodeApp::onPreview), 0, .32f));
+        bottom->addChild(makeButton("Script Editor", menu_selector(BuildGeodeApp::onScript), 0, .32f));
+        bottom->addChild(makeButton("Back to Projects", menu_selector(BuildGeodeApp::onBackHome), 0, .32f));
         bottom->alignItemsHorizontallyWithPadding(20.f);
         bottom->setPosition({win.width / 2.f, 30.f});
         m_pageRoot->addChild(bottom);
@@ -294,6 +314,7 @@ class BuildGeodeApp final : public CCLayer {
         e.type = type;
         e.name = std::string(type) + " " + std::to_string(m_elements.size() + 1);
         e.value = value;
+        recordUndo();
         m_elements.push_back(e);
         m_selected = static_cast<int>(m_elements.size()) - 1;
         saveElements();
@@ -331,7 +352,11 @@ public:
         saveProjects();
         m_project = name;
         m_elements.clear();
+        m_script.clear();
+        m_undoStack.clear();
+        m_redoStack.clear();
         saveElements();
+        saveScript();
         showEditor();
     }
     void onEdit(CCObject* sender) {
@@ -339,6 +364,9 @@ public:
         if (index >= m_projects.size()) return;
         m_project = m_projects[index];
         loadElements();
+        m_script = Mod::get()->getSavedValue<std::string>(scriptKey(), "");
+        m_undoStack.clear();
+        m_redoStack.clear();
         showEditor();
     }
     void onAddButton(CCObject*) { addElement("Button", "Button"); }
@@ -355,12 +383,14 @@ public:
     }
     void onToggle(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) return;
+        recordUndo();
         m_elements[m_selected].visible = !m_elements[m_selected].visible;
         saveElements();
         showEditor();
     }
     void onDelete(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) return;
+        recordUndo();
         m_elements.erase(m_elements.begin() + m_selected);
         m_selected = m_elements.empty() ? -1 : std::min(m_selected, static_cast<int>(m_elements.size()) - 1);
         saveElements();
@@ -393,6 +423,7 @@ public:
     }
     void onSaveValue(CCObject*) {
         if (m_valueInput && m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size()) {
+            recordUndo();
             m_elements[m_selected].value = m_valueInput->getString();
             saveElements();
         }
@@ -406,7 +437,126 @@ public:
     void onPreview(CCObject*) { showPreview(); }
     void onBackEditor(CCObject*) { showEditor(); }
     void onScript(CCObject*) {
-        FLAlertLayer::create("Script Editor", "The full multiline code editor is not part of this clean rebuild yet. Element editing and preview are available.", "OK")->show();
+        m_page = Page::Script;
+        clearPage();
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_pageRoot = CCLayer::create();
+        addChild(m_pageRoot);
+        card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
+        header("SCRIPT EDITOR", m_project.c_str());
+        auto panel = card(m_pageRoot, 18.f, 66.f, win.width - 36.f, win.height - 156.f, {12, 25, 41, 255});
+        panel->addChild(label("PROJECT SCRIPT  •  one command per line", 14.f, win.height - 112.f, .28f));
+        m_scriptInput = geode::TextInput::createMultiline(
+            {win.width - 66.f, win.height - 230.f}, "Write commands here..."
+        );
+        m_scriptInput->setMaxCharCount(16000);
+        m_scriptInput->setWrap(true);
+        m_scriptInput->setString(m_script);
+        m_scriptInput->setPosition({(win.width - 36.f) / 2.f, (win.height - 156.f) / 2.f - 8.f});
+        panel->addChild(m_scriptInput);
+        panel->addChild(label("Commands: set INDEX VALUE  |  rename INDEX NAME  |  visible INDEX true/false", 14.f, 18.f, .22f));
+        auto actions = CCMenu::create();
+        actions->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onScriptSave), 0, .38f));
+        actions->addChild(makeButton("Run", menu_selector(BuildGeodeApp::onScriptRun), 0, .38f));
+        actions->addChild(makeButton("Cancel", menu_selector(BuildGeodeApp::onScriptCancel), 0, .38f));
+        actions->alignItemsHorizontallyWithPadding(22.f);
+        actions->setPosition({win.width / 2.f, 32.f});
+        m_pageRoot->addChild(actions);
+        m_scriptInput->focus();
+    }
+
+    void onScriptSave(CCObject*) {
+        if (m_scriptInput) m_script = m_scriptInput->getString();
+        saveScript();
+        m_scriptInput = nullptr;
+        showEditor();
+        FLAlertLayer::create("Script saved", "The script was saved with this project.", "OK")->show();
+    }
+
+    void onScriptCancel(CCObject*) {
+        m_scriptInput = nullptr;
+        showEditor();
+    }
+
+    void onScriptRun(CCObject*) {
+        if (!m_scriptInput) return;
+        auto code = m_scriptInput->getString();
+        std::istringstream input(code);
+        std::string line;
+        int lineNumber = 0;
+        bool changed = false;
+        auto nextElements = m_elements;
+        while (std::getline(input, line)) {
+            ++lineNumber;
+            auto first = line.find_first_not_of(" \t\r");
+            if (first == std::string::npos || line[first] == '#') continue;
+            std::istringstream commandLine(line.substr(first));
+            std::string command;
+            commandLine >> command;
+            if (command == "set" || command == "rename" || command == "visible") {
+                int index = -1;
+                commandLine >> index;
+                if (!commandLine || index < 0 || static_cast<std::size_t>(index) >= nextElements.size()) {
+                    FLAlertLayer::create("Script error", fmt::format("Invalid element index on line {}.", lineNumber), "OK")->show();
+                    return;
+                }
+                std::string value;
+                std::getline(commandLine, value);
+                auto start = value.find_first_not_of(" \t");
+                if (start == std::string::npos) {
+                    FLAlertLayer::create("Script error", fmt::format("Missing value on line {}.", lineNumber), "OK")->show();
+                    return;
+                }
+                value = value.substr(start);
+                if (command == "set") nextElements[index].value = value;
+                else if (command == "rename") nextElements[index].name = value;
+                else if (command == "visible") {
+                    if (value != "true" && value != "false") {
+                        FLAlertLayer::create("Script error", fmt::format("Use true or false on line {}.", lineNumber), "OK")->show();
+                        return;
+                    }
+                    nextElements[index].visible = value == "true";
+                }
+                changed = true;
+            } else {
+                FLAlertLayer::create("Script error", fmt::format("Unknown command '{}' on line {}.", command, lineNumber), "OK")->show();
+                return;
+            }
+        }
+        m_script = code;
+        saveScript();
+        if (changed) {
+            recordUndo();
+            m_elements = std::move(nextElements);
+            saveElements();
+        }
+        m_scriptInput = nullptr;
+        showEditor();
+        FLAlertLayer::create("Script executed", changed ? "The script ran and updated the project elements." : "The script is valid; no element changes were requested.", "OK")->show();
+    }
+
+    void onUndo(CCObject*) {
+        if (m_undoStack.empty()) {
+            FLAlertLayer::create("Undo", "There are no more changes to undo.", "OK")->show();
+            return;
+        }
+        m_redoStack.push_back(m_elements);
+        m_elements = std::move(m_undoStack.back());
+        m_undoStack.pop_back();
+        saveElements();
+        showEditor();
+    }
+
+    void onRedo(CCObject*) {
+        if (m_redoStack.empty()) {
+            FLAlertLayer::create("Redo", "There are no changes to redo.", "OK")->show();
+            return;
+        }
+        m_undoStack.push_back(m_elements);
+        m_elements = std::move(m_redoStack.back());
+        m_redoStack.pop_back();
+        saveElements();
+        showEditor();
     }
     void onInstall(CCObject*) {
         FLAlertLayer::create("Install Latest", "Checking the latest Build.geode release...", "OK")->show();

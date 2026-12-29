@@ -9,7 +9,10 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.4",
+  "version": "v0.6.5",
   "developer": "almofadaer",
-  "description": "Build.geode with improved release update checks and download handling."
+  "description": "Build.geode with a multiline project script editor, command runner, and undo/redo history.",
+  "links": {
+    "source": "https://github.com/almofadaer/Mod-test"
+  }
 }

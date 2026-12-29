@@ -4,24 +4,28 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.5.0 — workspace and editor reconstruction.
+v0.6.5 — multiline project Script Editor and editor history.
 
-## Included
+## Included in this version
 
-- Dedicated full-screen workspace opened from a Build button in the bottom menu.
-- Blue workspace and editor pages.
-- Persistent project list with a scrollable list and an Edit button on every project.
-- Create projects with empty-name and duplicate-name validation.
-- Visual element types: Button, Text, Popup, Toggle, Dropdown, and Slider.
-- Persistent element data with backward compatibility for early v0.4.x records.
-- Element selection, visibility toggle, sprite preset cycling, event toggle, and deletion.
-- Undo and redo history for element changes during the current editor session.
-- Script/content field editor for the selected element.
-- Live Preview page with interactive preview elements.
-- Export Manager fields for Mod Name, Description, Mod ID, and recommended GitHub Repository.
-- Install Latest Build with progress and Cancel behavior.
-- Versioned Android64 package name: almofadaer.mod-test-[version].geode.
+- Dedicated full-screen workspace and project manager.
+- Persistent projects with a scrollable list and Edit action.
+- Visual elements: Button, Text, Popup, Toggle, Dropdown, and Slider.
+- Persistent element values and visibility.
+- Multiline Script Editor backed by Geode 6.0.0 TextInput.
+- Project script persistence.
+- Script commands:
+  - `set INDEX VALUE`
+  - `rename INDEX NAME`
+  - `visible INDEX true|false`
+- Script validation with line-specific error messages.
+- Undo/Redo history for element changes in the current editor session.
+- Live Preview (visual layout preview; not a full Geometry Dash runtime).
+- Install Latest release check and download flow.
 
-## Notes
+## Known limitations
 
-The Export Manager currently saves and validates project export metadata. It does not yet submit authenticated remote builds or package arbitrary projects into a new .geode. Live Preview is a UI preview, not a full Geometry Dash runtime.
+- The Script Editor currently runs Build.geode's small project-command language; it does not compile arbitrary C++ or Lua.
+- Sprite browsing, full event execution, a complete Export Manager, project packaging into a new `.geode`, and cancellable update UI still require implementation.
+- Undo/Redo history is session-only; saved project data remains persistent.
+- The release build is not proof of in-game runtime behavior; test it in Geometry Dash.
