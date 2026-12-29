@@ -22,16 +22,8 @@ jobs:
         with:
           target: Android64
 
-      - name: Upload .geode artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Build-geode-Android64
-          path: ${{ steps.build.outputs.build-output }}
-          if-no-files-found: error
-
-      - name: Publish latest GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare versioned package
+        id: package
         run: |
           VERSION="$(jq -r '.version' mod.json)"
           BUILD_DIR="${{ steps.build.outputs.build-output }}"
@@ -40,6 +32,23 @@ jobs:
             echo "No .geode package found in $BUILD_DIR"
             exit 1
           fi
+          VERSIONED_FILE="$BUILD_DIR/almofadaer.mod-test-${VERSION}.geode"
+          cp "$BUILD_FILE" "$VERSIONED_FILE"
+          echo "file=$VERSIONED_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-geode-Android64
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+
+      - name: Publish latest GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(jq -r '.version' mod.json)"
+          BUILD_FILE="${{ steps.package.outputs.file }}"
           gh release create "$VERSION" "$BUILD_FILE" \
             --title "Build.geode $VERSION" \
             --notes "Automated Android64 build of Build.geode." \

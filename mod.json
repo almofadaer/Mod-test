@@ -9,24 +9,18 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.4.4",
+  "version": "v0.5.0",
   "developer": "almofadaer",
-  "description": "Create, edit, and export Geometry Dash mods.",
+  "description": "Create, edit, preview, and configure Geometry Dash mod projects.",
   "settings": {
-    "storage-title": {
-      "type": "title",
-      "name": "Project Storage"
-    },
+    "storage-title": { "type": "title", "name": "Project Storage" },
     "mod-save-folder": {
       "type": "folder",
       "name": "Mod Save Folder",
       "description": "Choose where project files and exported .geode files will be saved.",
       "default": "{mod_save_dir}/Exports"
     },
-    "github-title": {
-      "type": "title",
-      "name": "GitHub Integration"
-    },
+    "github-title": { "type": "title", "name": "GitHub Integration" },
     "sync-to-github": {
       "type": "bool",
       "name": "Sync to GitHub",

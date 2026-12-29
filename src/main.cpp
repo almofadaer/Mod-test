@@ -4,29 +4,86 @@
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
+#include <algorithm>
+#include <string>
+#include <vector>
 
 using namespace geode::prelude;
 
+namespace {
+struct ProjectElement {
+    std::string type;
+    std::string name;
+    std::string content;
+    bool visible = true;
+    std::string sprite = "Default";
+    std::string event;
+};
+
+std::vector<std::string> split(std::string const& value, char delimiter) {
+    std::vector<std::string> parts;
+    std::string current;
+    for (char c : value) {
+        if (c == delimiter) { parts.push_back(current); current.clear(); }
+        else current.push_back(c);
+    }
+    parts.push_back(current);
+    return parts;
+}
+
+std::string cleanField(std::string value) {
+    for (auto& c : value) if (c == '|' || c == '\n' || c == '\r' || c == '\t') c = ' ';
+    return value;
+}
+
+std::string encodeElement(ProjectElement const& e) {
+    return e.type + "|" + cleanField(e.name) + "|" + cleanField(e.content) + "|" +
+        (e.visible ? "1" : "0") + "|" + cleanField(e.sprite) + "|" + cleanField(e.event);
+}
+
+ProjectElement decodeElement(std::string const& value) {
+    auto p = split(value, '|');
+    ProjectElement e;
+    if (p.size() >= 6) {
+        e.type = p[0]; e.name = p[1]; e.content = p[2];
+        e.visible = p[3] != "0"; e.sprite = p[4]; e.event = p[5];
+    } else {
+        e.type = value.starts_with("Button") ? "Button" :
+            value.starts_with("Popup") ? "Popup" : "Text";
+        e.name = e.type;
+        e.content = value;
+    }
+    return e;
+}
+}
+
 class BuildGeodeWorkspace : public CCLayer {
-    geode::ScrollLayer* m_projectList = nullptr;
-    unsigned int m_projectCount = 0;
-    float m_projectRowWidth = 0.f;
     std::vector<std::string> m_projects;
-    CCLayerColor* m_projectEditor = nullptr;
-    CCLayerColor* m_editorCanvas = nullptr;
-    unsigned int m_editorElementCount = 0;
     std::string m_openProject;
-    std::vector<std::string> m_editorElements;
+    std::vector<ProjectElement> m_elements;
+    std::vector<std::vector<std::string>> m_undo;
+    std::vector<std::vector<std::string>> m_redo;
     int m_selectedElement = -1;
-    CCLabelBMFont* m_inspectorLabel = nullptr;
-    CCLabelBMFont* m_layersLabel = nullptr;
-    CCLayerColor* m_newProjectDialog = nullptr;
+
     CCLayerColor* m_workspacePanel = nullptr;
+    geode::ScrollLayer* m_projectList = nullptr;
+    CCLayer* m_editorLayer = nullptr;
+    CCLayer* m_previewLayer = nullptr;
+    CCLayer* m_exportLayer = nullptr;
+    CCLayerColor* m_newProjectDialog = nullptr;
     geode::TextInput* m_projectNameInput = nullptr;
+    geode::TextInput* m_textEditorInput = nullptr;
+    CCLayerColor* m_textEditorLayer = nullptr;
+    int m_textEditorMode = 0;
+
+    geode::TextInput* m_exportNameInput = nullptr;
+    geode::TextInput* m_exportDescriptionInput = nullptr;
+    geode::TextInput* m_exportIDInput = nullptr;
+    geode::TextInput* m_exportRepoInput = nullptr;
+
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
     CCMenuItemSpriteExtra* m_installButton = nullptr;
     bool m_installing = false;
-
     CCLayerColor* m_progressPanel = nullptr;
     CCLabelBMFont* m_progressLabel = nullptr;
     CCLabelBMFont* m_progressVersion = nullptr;
@@ -35,14 +92,50 @@ class BuildGeodeWorkspace : public CCLayer {
     CCLayerColor* m_progressFill = nullptr;
     float m_progressWidth = 0.f;
 
+    std::string storageKey() const { return "project_" + m_openProject + "_elements"; }
+
+    std::vector<std::string> serialized() const {
+        std::vector<std::string> result;
+        for (auto const& e : m_elements) result.push_back(encodeElement(e));
+        return result;
+    }
+
+    void loadElements() {
+        auto values = Mod::get()->getSavedValue<std::vector<std::string>>(
+            storageKey(), std::vector<std::string>{}
+        );
+        m_elements.clear();
+        for (auto const& value : values) m_elements.push_back(decodeElement(value));
+        m_selectedElement = m_elements.empty() ? -1 : 0;
+        m_undo.clear(); m_redo.clear();
+    }
+
+    void saveElements() {
+        if (m_openProject.empty()) return;
+        Mod::get()->setSavedValue(storageKey(), serialized());
+        Mod::get()->saveData();
+    }
+
+    void recordUndo() {
+        m_undo.push_back(serialized());
+        if (m_undo.size() > 30) m_undo.erase(m_undo.begin());
+        m_redo.clear();
+    }
+
+    void restore(std::vector<std::string> const& values) {
+        m_elements.clear();
+        for (auto const& value : values) m_elements.push_back(decodeElement(value));
+        m_selectedElement = m_elements.empty() ? -1 :
+            std::min(m_selectedElement, static_cast<int>(m_elements.size()) - 1);
+        saveElements();
+        rebuildEditor();
+    }
+
     static std::string formatBytes(std::size_t bytes) {
         static char const* units[] = {"B", "KB", "MB", "GB"};
         double value = static_cast<double>(bytes);
         std::size_t unit = 0;
-        while (value >= 1024.0 && unit < 3) {
-            value /= 1024.0;
-            ++unit;
-        }
+        while (value >= 1024.0 && unit < 3) { value /= 1024.0; ++unit; }
         if (unit == 0) return fmt::format("{} B", bytes);
         return fmt::format("{:.1f} {}", value, units[unit]);
     }
@@ -54,737 +147,604 @@ class BuildGeodeWorkspace : public CCLayer {
         ) : 0.f;
         m_progressLabel->setString("Downloading");
         m_progressVersion->setString(version.c_str());
-        auto byteText = total > 0
-            ? fmt::format("{} / {}", formatBytes(received), formatBytes(total))
-            : fmt::format("{} / ?", formatBytes(received));
-        m_progressBytes->setString(byteText.c_str());
-        auto percentText = total > 0 ? fmt::format("{}%", static_cast<int>(ratio * 100.f)) : "--%";
-        m_progressPercent->setString(percentText.c_str());
+        auto bytes = total > 0 ? fmt::format("{} / {}", formatBytes(received), formatBytes(total))
+                               : fmt::format("{} / ?", formatBytes(received));
+        m_progressBytes->setString(bytes.c_str());
+        auto percent = total > 0 ? fmt::format("{}%", static_cast<int>(ratio * 100.f)) : "--%";
+        m_progressPercent->setString(percent.c_str());
         m_progressFill->setContentSize({m_progressWidth * ratio, 8.f});
         m_progressPanel->setVisible(true);
-    }
-
-    void addProjectEntry(char const* name, char const* detail) {
-        auto rowWidth = m_projectRowWidth;
-        constexpr float rowHeight = 54.f;
-        auto entry = CCNode::create();
-        entry->setContentSize({rowWidth, rowHeight});
-
-        auto rowBackground = CCLayerColor::create({12, 48, 98, 255}, rowWidth, rowHeight - 4.f);
-        rowBackground->setPosition({0.f, 2.f});
-        entry->addChild(rowBackground);
-
-        auto title = CCLabelBMFont::create(name, "bigFont.fnt");
-        title->setAnchorPoint({0, 0.5f});
-        title->setPosition({12.f, 34.f});
-        auto titleWidth = title->getContentSize().width;
-        auto titleMaxWidth = std::max(40.f, rowWidth - 112.f);
-        auto titleScale = titleWidth > 0.f ? std::min(0.52f, titleMaxWidth / titleWidth) : 0.52f;
-        title->setScale(titleScale);
-        title->setColor({255, 255, 255});
-        entry->addChild(title);
-
-        auto subtitle = CCLabelBMFont::create(detail, "goldFont.fnt");
-        subtitle->setAnchorPoint({0, 0.5f});
-        subtitle->setPosition({12.f, 13.f});
-        subtitle->setScale(0.30f);
-        subtitle->setColor({210, 230, 255});
-        entry->addChild(subtitle);
-
-        auto editSprite = ButtonSprite::create("Edit");
-        editSprite->setScale(0.48f);
-        auto editButton = CCMenuItemSpriteExtra::create(
-            editSprite,
-            this,
-            menu_selector(BuildGeodeWorkspace::onEditProject)
-        );
-        editButton->setTag(static_cast<int>(m_projectCount));
-        auto editMenu = CCMenu::createWithItem(editButton);
-        editMenu->setPosition({rowWidth - 36.f, rowHeight / 2.f});
-        entry->addChild(editMenu);
-
-        auto contentHeight = rowHeight * static_cast<float>(m_projectCount + 1);
-        m_projectList->m_contentLayer->setContentSize({rowWidth, contentHeight});
-        entry->setPosition({0.f, rowHeight * static_cast<float>(m_projectCount)});
-        m_projectList->m_contentLayer->addChild(entry);
-        ++m_projectCount;
-    }
-
-    void openProjectEditor(std::string const& projectName) {
-        if (m_projectEditor) {
-            m_projectEditor->removeFromParentAndCleanup(true);
-            m_projectEditor = nullptr;
-        }
-
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto panelWidth = winSize.width * 0.82f;
-        auto panelHeight = winSize.height * 0.76f;
-        m_projectEditor = CCLayerColor::create({12, 16, 26, 248});
-        m_projectEditor->setContentSize(winSize);
-        m_projectEditor->setZOrder(80);
-        this->addChild(m_projectEditor);
-
-        auto panel = CCLayerColor::create({18, 66, 126, 255}, panelWidth, panelHeight);
-        panel->setPosition({(winSize.width - panelWidth) / 2.f, (winSize.height - panelHeight) / 2.f});
-        m_projectEditor->addChild(panel);
-
-        auto heading = CCLabelBMFont::create("PROJECT EDITOR", "bigFont.fnt");
-        heading->setAnchorPoint({0, 0.5f});
-        heading->setScale(0.62f);
-        heading->setPosition({22.f, panelHeight - 30.f});
-        panel->addChild(heading);
-
-        auto projectLabel = CCLabelBMFont::create(projectName.c_str(), "goldFont.fnt");
-        projectLabel->setAnchorPoint({0, 0.5f});
-        projectLabel->setScale(0.42f);
-        projectLabel->setPosition({24.f, panelHeight - 58.f});
-        panel->addChild(projectLabel);
-
-        auto canvasHeight = panelHeight - 112.f;
-        m_editorCanvas = CCLayerColor::create({19, 25, 38, 255}, panelWidth - 44.f, canvasHeight);
-        m_editorCanvas->setPosition({22.f, 58.f});
-        panel->addChild(m_editorCanvas);
-
-        auto canvasTitle = CCLabelBMFont::create("VISUAL EDITOR", "bigFont.fnt");
-        canvasTitle->setScale(0.42f);
-        canvasTitle->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 24.f});
-        m_editorCanvas->addChild(canvasTitle);
-
-        auto hint = CCLabelBMFont::create("Add an element using the tools below", "goldFont.fnt");
-        hint->setScale(0.32f);
-        hint->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 49.f});
-        m_editorCanvas->addChild(hint);
-
-        m_editorElements = geode::Mod::get()->getSavedValue<std::vector<std::string>>(
-            "elements_" + projectName, std::vector<std::string>{}
-        );
-        m_selectedElement = -1;
-
-        auto makeTool = [&](char const* text, SEL_MenuHandler handler) {
-            auto sprite = ButtonSprite::create(text);
-            sprite->setScale(0.42f);
-            return CCMenuItemSpriteExtra::create(sprite, this, handler);
-        };
-        auto toolsMenu = CCMenu::create();
-        toolsMenu->addChild(makeTool("+ Button", menu_selector(BuildGeodeWorkspace::onAddButtonElement)));
-        toolsMenu->addChild(makeTool("+ Text", menu_selector(BuildGeodeWorkspace::onAddTextElement)));
-        toolsMenu->addChild(makeTool("+ Popup", menu_selector(BuildGeodeWorkspace::onAddPopupElement)));
-        toolsMenu->alignItemsHorizontallyWithPadding(8.f);
-        toolsMenu->setPosition({panelWidth * 0.34f, 30.f});
-        panel->addChild(toolsMenu);
-
-        m_inspectorLabel = CCLabelBMFont::create("INSPECTOR\\nSelect a layer to inspect it", "goldFont.fnt");
-        m_inspectorLabel->setAnchorPoint({0, 1});
-        m_inspectorLabel->setScale(0.30f);
-        m_inspectorLabel->setPosition({panelWidth - 126.f, canvasHeight + 42.f});
-        panel->addChild(m_inspectorLabel);
-
-        m_layersLabel = CCLabelBMFont::create("LAYERS", "goldFont.fnt");
-        m_layersLabel->setAnchorPoint({0, 1});
-        m_layersLabel->setScale(0.30f);
-        m_layersLabel->setPosition({panelWidth - 126.f, canvasHeight - 18.f});
-        panel->addChild(m_layersLabel);
-
-        auto toggleSprite = ButtonSprite::create("Hide");
-        toggleSprite->setScale(0.40f);
-        auto toggleButton = CCMenuItemSpriteExtra::create(
-            toggleSprite, this, menu_selector(BuildGeodeWorkspace::onToggleSelectedElement)
-        );
-        auto deleteSprite = ButtonSprite::create("Delete");
-        deleteSprite->setScale(0.40f);
-        auto deleteButton = CCMenuItemSpriteExtra::create(
-            deleteSprite, this, menu_selector(BuildGeodeWorkspace::onDeleteSelectedElement)
-        );
-        auto inspectorMenu = CCMenu::create();
-        inspectorMenu->addChild(toggleButton);
-        inspectorMenu->addChild(deleteButton);
-        inspectorMenu->alignItemsHorizontallyWithPadding(6.f);
-        inspectorMenu->setPosition({panelWidth - 78.f, 30.f});
-        panel->addChild(inspectorMenu);
-
-        for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
-            auto const& element = m_editorElements[i];
-            auto item = CCLabelBMFont::create(element.c_str(), "goldFont.fnt");
-            item->setScale(0.38f);
-            item->setPosition({
-                m_editorCanvas->getContentSize().width / 2.f,
-                m_editorCanvas->getContentSize().height - 92.f - 30.f * static_cast<float>(i)
-            });
-            item->setTag(static_cast<int>(i));
-            m_editorCanvas->addChild(item);
-        }
-        refreshEditorPanels();
-
-        auto closeSprite = ButtonSprite::create("Back to Projects");
-        closeSprite->setScale(0.55f);
-        auto closeButton = CCMenuItemSpriteExtra::create(
-            closeSprite, this, menu_selector(BuildGeodeWorkspace::onCloseProjectEditor)
-        );
-        auto closeMenu = CCMenu::createWithItem(closeButton);
-        closeMenu->setPosition({panelWidth - 82.f, panelHeight - 30.f});
-        panel->addChild(closeMenu);
-
-        m_openProject = projectName;
-        m_editorElementCount = static_cast<unsigned int>(m_editorElements.size());
-    }
-
-
-    std::string elementStorageKey() const {
-        return "elements_" + m_openProject;
-    }
-
-    void saveEditorElements() {
-        if (m_openProject.empty()) return;
-        geode::Mod::get()->setSavedValue(elementStorageKey(), m_editorElements);
-        geode::Mod::get()->saveData();
-    }
-
-    void refreshEditorPanels() {
-        if (m_layersLabel) {
-            std::string layers = "LAYERS";
-            for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
-                layers += "\\n" + std::to_string(i + 1) + ". " + m_editorElements[i];
-            }
-            m_layersLabel->setString(layers.c_str());
-        }
-        if (m_inspectorLabel) {
-            std::string info = m_selectedElement >= 0 &&
-                static_cast<std::size_t>(m_selectedElement) < m_editorElements.size()
-                ? "SELECTED: " + m_editorElements[m_selectedElement] + "\\nVisible: Yes"
-                : "INSPECTOR\\nSelect a layer to inspect it";
-            m_inspectorLabel->setString(info.c_str());
-        }
-    }
-
-    void addEditorElement(std::string const& type) {
-        if (!m_editorCanvas) return;
-        m_editorElements.push_back(type);
-        auto index = static_cast<int>(m_editorElements.size() - 1);
-        auto labelText = type == "Button" ? "[ Button ]" :
-            type == "Text" ? "Text Element" : "Popup Preview";
-        auto item = CCLabelBMFont::create(labelText, "goldFont.fnt");
-        item->setScale(0.42f);
-        item->setPosition({
-            m_editorCanvas->getContentSize().width / 2.f,
-            m_editorCanvas->getContentSize().height - 92.f - 30.f * index
-        });
-        item->setTag(index);
-        m_editorCanvas->addChild(item);
-        m_selectedElement = index;
-        saveEditorElements();
-        refreshEditorPanels();
-    }
-
-    void onAddButtonElement(CCObject*) { addEditorElement("Button"); }
-    void onAddTextElement(CCObject*) { addEditorElement("Text"); }
-    void onAddPopupElement(CCObject*) { addEditorElement("Popup"); }
-
-    void onToggleSelectedElement(CCObject*) {
-        if (m_selectedElement < 0 ||
-            static_cast<std::size_t>(m_selectedElement) >= m_editorElements.size()) return;
-        m_editorElements[m_selectedElement] += " (hidden)";
-        saveEditorElements();
-        refreshEditorPanels();
-        FLAlertLayer::create("Visibility Updated", "The selected layer is marked hidden in the project data.", "OK")->show();
-    }
-
-    void onDeleteSelectedElement(CCObject*) {
-        if (m_selectedElement < 0 ||
-            static_cast<std::size_t>(m_selectedElement) >= m_editorElements.size()) return;
-        m_editorElements.erase(m_editorElements.begin() + m_selectedElement);
-        m_selectedElement = -1;
-        saveEditorElements();
-
-        if (m_editorCanvas) {
-            std::vector<CCNode*> oldItems;
-            for (CCNode* node : m_editorCanvas->getChildrenExt()) {
-                if (node && node->getTag() >= 0) oldItems.push_back(node);
-            }
-            for (auto node : oldItems) {
-                node->removeFromParentAndCleanup(true);
-            }
-
-            for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
-                auto const& element = m_editorElements[i];
-                auto labelText = element.starts_with("Button") ? "[ Button ]" :
-                    element.starts_with("Text") ? "Text Element" : "Popup Preview";
-                auto item = CCLabelBMFont::create(labelText, "goldFont.fnt");
-                item->setScale(0.38f);
-                item->setPosition({
-                    m_editorCanvas->getContentSize().width / 2.f,
-                    m_editorCanvas->getContentSize().height - 92.f - 30.f * static_cast<float>(i)
-                });
-                item->setTag(static_cast<int>(i));
-                m_editorCanvas->addChild(item);
-            }
-        }
-        refreshEditorPanels();
-    }
-
-    void onEditProject(CCObject* sender) {
-        auto index = static_cast<std::size_t>(sender->getTag());
-        if (index >= m_projects.size()) return;
-        openProjectEditor(m_projects[index]);
-    }
-
-    void onCloseProjectEditor(CCObject*) {
-        if (m_projectEditor) {
-            m_projectEditor->removeFromParentAndCleanup(true);
-            m_projectEditor = nullptr;
-            m_editorCanvas = nullptr;
-            m_inspectorLabel = nullptr;
-            m_layersLabel = nullptr;
-        }
-        m_openProject.clear();
     }
 
     void setUpdateProgress(char const* status, float progress) {
         if (!m_progressPanel) return;
         auto ratio = std::clamp(progress, 0.f, 1.f);
         m_progressLabel->setString(status);
-        auto percentText = fmt::format("{}%", static_cast<int>(ratio * 100.f));
-        m_progressPercent->setString(percentText.c_str());
+        auto percent = fmt::format("{}%", static_cast<int>(ratio * 100.f));
+        m_progressPercent->setString(percent.c_str());
         m_progressBytes->setString("Update process");
         m_progressFill->setContentSize({m_progressWidth * ratio, 8.f});
         m_progressPanel->setVisible(true);
     }
 
-    void hideUpdateProgress() {
-        if (m_progressPanel) m_progressPanel->setVisible(false);
-    }
+    void hideUpdateProgress() { if (m_progressPanel) m_progressPanel->setVisible(false); }
 
     void setInstallButtonText(char const* text) {
-        if (m_installButton) {
-            auto sprite = ButtonSprite::create(text);
-            sprite->setScale(0.62f);
-            m_installButton->setNormalImage(sprite);
-        }
+        if (!m_installButton) return;
+        auto sprite = ButtonSprite::create(text);
+        sprite->setScale(0.50f);
+        m_installButton->setNormalImage(sprite);
     }
 
-    void finishInstallOperation() {
+    void finishInstall() {
         m_installing = false;
         setInstallButtonText("Install Latest Build");
     }
 
-    void showUpdateError(char const* title, char const* message) {
-        finishInstallOperation();
-        hideUpdateProgress();
+    void updateError(char const* title, char const* message) {
+        finishInstall(); hideUpdateProgress();
         FLAlertLayer::create(title, message, "OK")->show();
+    }
+
+    CCMenuItemSpriteExtra* button(char const* text, SEL_MenuHandler handler, float scale = 0.44f, int tag = 0) {
+        auto sprite = ButtonSprite::create(text);
+        sprite->setScale(scale);
+        auto item = CCMenuItemSpriteExtra::create(sprite, this, handler);
+        item->setTag(tag);
+        return item;
+    }
+
+    void clearPage(CCLayer*& page) {
+        if (page) { page->removeFromParentAndCleanup(true); page = nullptr; }
+    }
+
+    void buildWorkspace() {
+        if (m_workspacePanel) {
+            m_workspacePanel->removeFromParentAndCleanup(true);
+            m_workspacePanel = nullptr;
+        }
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto width = win.width * 0.90f;
+        auto height = win.height * 0.84f;
+        m_workspacePanel = CCLayerColor::create({18, 66, 126, 255}, width, height);
+        m_workspacePanel->setPosition({(win.width - width) / 2.f, (win.height - height) / 2.f});
+        addChild(m_workspacePanel, 1);
+
+        auto title = CCLabelBMFont::create("BUILD.GEODE", "bigFont.fnt");
+        title->setAnchorPoint({0, 0.5f}); title->setPosition({22.f, height - 28.f});
+        title->setScale(0.60f); m_workspacePanel->addChild(title);
+        auto subtitle = CCLabelBMFont::create("MOD DEVELOPMENT WORKSPACE", "goldFont.fnt");
+        subtitle->setAnchorPoint({0, 0.5f}); subtitle->setPosition({24.f, height - 52.f});
+        subtitle->setScale(0.32f); m_workspacePanel->addChild(subtitle);
+
+        auto section = CCLabelBMFont::create("PROJECTS", "bigFont.fnt");
+        section->setAnchorPoint({0, 0.5f}); section->setPosition({24.f, height - 82.f});
+        section->setScale(0.36f); m_workspacePanel->addChild(section);
+
+        auto listWidth = width - 48.f;
+        auto listHeight = std::max(90.f, height - 160.f);
+        m_projectList = geode::ScrollLayer::create({listWidth, listHeight});
+        m_projectList->setPosition({24.f, 58.f});
+        m_workspacePanel->addChild(m_projectList);
+        constexpr float rowHeight = 50.f;
+        auto contentHeight = std::max(listHeight, rowHeight * static_cast<float>(m_projects.size()));
+        m_projectList->m_contentLayer->setContentSize({listWidth - 8.f, contentHeight});
+
+        for (std::size_t i = 0; i < m_projects.size(); ++i) {
+            auto row = CCNode::create();
+            row->setContentSize({listWidth - 12.f, rowHeight});
+            auto bg = CCLayerColor::create({10, 47, 96, 255}, listWidth - 12.f, rowHeight - 4.f);
+            bg->setPosition({0.f, 2.f}); row->addChild(bg);
+            auto label = CCLabelBMFont::create(m_projects[i].c_str(), "goldFont.fnt");
+            label->setAnchorPoint({0, 0.5f}); label->setPosition({12.f, rowHeight / 2.f});
+            auto maxWidth = listWidth - 130.f;
+            auto textWidth = label->getContentSize().width;
+            label->setScale(textWidth > 0.f ? std::min(0.44f, maxWidth / textWidth) : 0.44f);
+            row->addChild(label);
+            auto edit = button("Edit", menu_selector(BuildGeodeWorkspace::onEditProject), 0.40f, static_cast<int>(i));
+            auto editMenu = CCMenu::createWithItem(edit);
+            editMenu->setPosition({listWidth - 52.f, rowHeight / 2.f}); row->addChild(editMenu);
+            row->setPosition({0.f, contentHeight - rowHeight * static_cast<float>(i + 1)});
+            m_projectList->m_contentLayer->addChild(row);
+        }
+
+        auto add = button("Add New Project", menu_selector(BuildGeodeWorkspace::onAddProject), 0.48f);
+        auto addMenu = CCMenu::createWithItem(add);
+        addMenu->setPosition({width * 0.22f, 28.f}); m_workspacePanel->addChild(addMenu);
+
+        m_installButton = button("Install Latest Build", menu_selector(BuildGeodeWorkspace::onInstallLatest), 0.48f);
+        auto installMenu = CCMenu::createWithItem(m_installButton);
+        installMenu->setPosition({width * 0.73f, 28.f}); m_workspacePanel->addChild(installMenu);
+
+        auto export = button("Export Manager", menu_selector(BuildGeodeWorkspace::onOpenExport), 0.44f);
+        auto exportMenu = CCMenu::createWithItem(export);
+        exportMenu->setPosition({width * 0.48f, 28.f}); m_workspacePanel->addChild(exportMenu);
+    }
+
+    void addElement(std::string const& type) {
+        recordUndo();
+        ProjectElement e;
+        e.type = type;
+        e.name = type + " " + std::to_string(m_elements.size() + 1);
+        if (type == "Text") e.content = "Edit this text";
+        else if (type == "Button") e.content = "Button";
+        else if (type == "Popup") e.content = "Popup title";
+        else if (type == "Toggle") e.content = "Toggle";
+        else if (type == "Dropdown") e.content = "Option 1";
+        else if (type == "Slider") e.content = "50";
+        m_elements.push_back(e);
+        m_selectedElement = static_cast<int>(m_elements.size()) - 1;
+        saveElements(); rebuildEditor();
+    }
+
+    void updateInspector(CCLayerColor* panel, float width, float height) {
+        auto heading = CCLabelBMFont::create("INSPECTOR", "bigFont.fnt");
+        heading->setAnchorPoint({0, 0.5f}); heading->setPosition({10.f, height - 20.f});
+        heading->setScale(0.32f); panel->addChild(heading);
+        std::string info = "Select an element";
+        if (m_selectedElement >= 0 && static_cast<std::size_t>(m_selectedElement) < m_elements.size()) {
+            auto const& e = m_elements[m_selectedElement];
+            info = "TYPE: " + e.type + "\nNAME: " + e.name + "\nCONTENT: " + e.content +
+                "\nVISIBLE: " + std::string(e.visible ? "YES" : "NO") +
+                "\nSPRITE: " + e.sprite + "\nEVENT: " + (e.event.empty() ? "None" : e.event);
+        }
+        auto label = CCLabelBMFont::create(info.c_str(), "goldFont.fnt");
+        label->setAnchorPoint({0, 1}); label->setPosition({10.f, height - 42.f});
+        label->setScale(0.25f); panel->addChild(label);
+
+        auto actions = CCMenu::create();
+        actions->addChild(button("Visible", menu_selector(BuildGeodeWorkspace::onToggleVisible), 0.32f));
+        actions->addChild(button("Sprite", menu_selector(BuildGeodeWorkspace::onChangeSprite), 0.32f));
+        actions->addChild(button("Event", menu_selector(BuildGeodeWorkspace::onSetEvent), 0.32f));
+        actions->addChild(button("Delete", menu_selector(BuildGeodeWorkspace::onDeleteElement), 0.32f));
+        actions->alignItemsVerticallyWithPadding(4.f);
+        actions->setPosition({width / 2.f, 66.f}); panel->addChild(actions);
+    }
+
+    void rebuildEditor() {
+        clearPage(m_editorLayer);
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_editorLayer = CCLayer::create(); addChild(m_editorLayer, 30);
+        auto background = CCLayerColor::create({25, 96, 174, 255});
+        background->setContentSize(win); m_editorLayer->addChild(background);
+
+        auto width = win.width * 0.92f, height = win.height * 0.86f;
+        auto panel = CCLayerColor::create({18, 66, 126, 255}, width, height);
+        panel->setPosition({(win.width - width) / 2.f, (win.height - height) / 2.f});
+        m_editorLayer->addChild(panel);
+
+        auto heading = CCLabelBMFont::create("VISUAL EDITOR", "bigFont.fnt");
+        heading->setAnchorPoint({0, 0.5f}); heading->setPosition({16.f, height - 24.f});
+        heading->setScale(0.46f); panel->addChild(heading);
+        auto project = CCLabelBMFont::create(m_openProject.c_str(), "goldFont.fnt");
+        project->setAnchorPoint({0, 0.5f}); project->setPosition({18.f, height - 47.f});
+        project->setScale(0.32f); panel->addChild(project);
+
+        auto sideWidth = width * 0.30f;
+        auto canvasWidth = width - sideWidth - 40.f;
+        auto canvasHeight = height - 136.f;
+        auto canvas = CCLayerColor::create({12, 42, 82, 255}, canvasWidth, canvasHeight);
+        canvas->setPosition({16.f, 70.f}); panel->addChild(canvas);
+        auto canvasTitle = CCLabelBMFont::create("CANVAS", "goldFont.fnt");
+        canvasTitle->setPosition({canvasWidth / 2.f, canvasHeight - 16.f});
+        canvasTitle->setScale(0.28f); canvas->addChild(canvasTitle);
+
+        auto elementMenu = CCMenu::create();
+        elementMenu->setPosition({canvasWidth / 2.f, canvasHeight - 48.f});
+        for (std::size_t i = 0; i < m_elements.size(); ++i) {
+            auto const& e = m_elements[i];
+            std::string text = e.visible ? e.name : e.name + " (hidden)";
+            if (static_cast<int>(i) == m_selectedElement) text = "> " + text;
+            auto item = button(text.c_str(), menu_selector(BuildGeodeWorkspace::onSelectElement), 0.34f, static_cast<int>(i));
+            elementMenu->addChild(item);
+            item->setPosition({0.f, -32.f * static_cast<float>(i)});
+        }
+        canvas->addChild(elementMenu);
+
+        auto inspector = CCLayerColor::create({12, 48, 98, 255}, sideWidth, canvasHeight);
+        inspector->setPosition({canvasWidth + 24.f, 70.f}); panel->addChild(inspector);
+        updateInspector(inspector, sideWidth, canvasHeight);
+
+        auto top = CCMenu::create();
+        top->addChild(button("+ Button", menu_selector(BuildGeodeWorkspace::onAddButton), 0.32f));
+        top->addChild(button("+ Text", menu_selector(BuildGeodeWorkspace::onAddText), 0.32f));
+        top->addChild(button("+ Popup", menu_selector(BuildGeodeWorkspace::onAddPopup), 0.32f));
+        top->addChild(button("+ Toggle", menu_selector(BuildGeodeWorkspace::onAddToggle), 0.32f));
+        top->addChild(button("+ Dropdown", menu_selector(BuildGeodeWorkspace::onAddDropdown), 0.32f));
+        top->addChild(button("+ Slider", menu_selector(BuildGeodeWorkspace::onAddSlider), 0.32f));
+        top->alignItemsHorizontallyWithPadding(3.f);
+        top->setPosition({width / 2.f, 46.f}); panel->addChild(top);
+
+        auto bottom = CCMenu::create();
+        bottom->addChild(button("Script", menu_selector(BuildGeodeWorkspace::onOpenScript), 0.30f));
+        bottom->addChild(button("Undo", menu_selector(BuildGeodeWorkspace::onUndo), 0.30f));
+        bottom->addChild(button("Redo", menu_selector(BuildGeodeWorkspace::onRedo), 0.30f));
+        bottom->addChild(button("Preview", menu_selector(BuildGeodeWorkspace::onPreview), 0.30f));
+        bottom->addChild(button("Export", menu_selector(BuildGeodeWorkspace::onOpenExport), 0.30f));
+        bottom->addChild(button("Back", menu_selector(BuildGeodeWorkspace::onCloseEditor), 0.30f));
+        bottom->alignItemsHorizontallyWithPadding(5.f);
+        bottom->setPosition({width / 2.f, 20.f}); panel->addChild(bottom);
+    }
+
+    void showTextEditor(std::string const& titleText, std::string const& current) {
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_textEditorLayer = CCLayerColor::create({12, 25, 46, 245});
+        m_textEditorLayer->setContentSize(win);
+        addChild(m_textEditorLayer, 90);
+        auto title = CCLabelBMFont::create(titleText.c_str(), "bigFont.fnt");
+        title->setPosition({win.width / 2.f, win.height * 0.72f});
+        title->setScale(0.48f); m_textEditorLayer->addChild(title);
+        m_textEditorInput = geode::TextInput::create(std::min(win.width * 0.76f, 460.f), "Enter text or script");
+        m_textEditorInput->setPosition({win.width / 2.f, win.height * 0.53f});
+        m_textEditorInput->setMaxCharCount(240);
+        m_textEditorInput->setString(current);
+        m_textEditorLayer->addChild(m_textEditorInput);
+        auto actions = CCMenu::create();
+        actions->addChild(button("Save", menu_selector(BuildGeodeWorkspace::onTextEditorSave), 0.46f));
+        actions->addChild(button("Cancel", menu_selector(BuildGeodeWorkspace::onTextEditorCancel), 0.46f));
+        actions->alignItemsHorizontallyWithPadding(18.f);
+        actions->setPosition({win.width / 2.f, win.height * 0.37f});
+        m_textEditorLayer->addChild(actions);
+        m_textEditorInput->focus();
+    }
+
+    void buildPreview() {
+        clearPage(m_previewLayer);
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_previewLayer = CCLayer::create(); addChild(m_previewLayer, 60);
+        auto bg = CCLayerColor::create({20, 75, 135, 255});
+        bg->setContentSize(win); m_previewLayer->addChild(bg);
+        auto panel = CCLayerColor::create({12, 42, 82, 255}, win.width * 0.84f, win.height * 0.78f);
+        panel->setPosition({win.width * 0.08f, win.height * 0.11f}); m_previewLayer->addChild(panel);
+        auto title = CCLabelBMFont::create("LIVE PREVIEW", "bigFont.fnt");
+        title->setPosition({panel->getContentSize().width / 2.f, panel->getContentSize().height - 28.f});
+        title->setScale(0.46f); panel->addChild(title);
+
+        auto menu = CCMenu::create();
+        menu->setPosition({panel->getContentSize().width / 2.f, panel->getContentSize().height - 70.f});
+        int visibleIndex = 0;
+        for (std::size_t i = 0; i < m_elements.size(); ++i) {
+            auto const& e = m_elements[i];
+            if (!e.visible) continue;
+            auto text = e.type == "Text" ? e.content : e.name + ": " + e.content;
+            auto item = button(text.c_str(), menu_selector(BuildGeodeWorkspace::onPreviewElement), 0.38f, static_cast<int>(i));
+            menu->addChild(item);
+            item->setPosition({0.f, -38.f * static_cast<float>(visibleIndex++)});
+        }
+        panel->addChild(menu);
+        auto back = button("Back to Editor", menu_selector(BuildGeodeWorkspace::onClosePreview), 0.44f);
+        auto backMenu = CCMenu::createWithItem(back);
+        backMenu->setPosition({panel->getContentSize().width / 2.f, 24.f}); panel->addChild(backMenu);
+    }
+
+    void buildExportManager() {
+        clearPage(m_exportLayer);
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_exportLayer = CCLayer::create(); addChild(m_exportLayer, 70);
+        auto bg = CCLayerColor::create({24, 91, 166, 255});
+        bg->setContentSize(win); m_exportLayer->addChild(bg);
+        auto width = win.width * 0.86f, height = win.height * 0.82f;
+        auto panel = CCLayerColor::create({14, 54, 108, 255}, width, height);
+        panel->setPosition({(win.width - width) / 2.f, (win.height - height) / 2.f});
+        m_exportLayer->addChild(panel);
+        auto title = CCLabelBMFont::create("EXPORT MANAGER", "bigFont.fnt");
+        title->setPosition({width / 2.f, height - 25.f}); title->setScale(0.46f); panel->addChild(title);
+
+        auto addField = [&](char const* label, float y, geode::TextInput*& input, char const* placeholder, std::string const& value) {
+            auto caption = CCLabelBMFont::create(label, "goldFont.fnt");
+            caption->setAnchorPoint({0, 0.5f}); caption->setPosition({18.f, y + 15.f});
+            caption->setScale(0.27f); panel->addChild(caption);
+            input = geode::TextInput::create(width - 36.f, placeholder);
+            input->setPosition({width / 2.f, y - 5.f});
+            input->setMaxCharCount(180); input->setString(value); panel->addChild(input);
+        };
+        addField("MOD NAME", height - 62.f, m_exportNameInput, "Mod Name",
+            Mod::get()->getSavedValue<std::string>("export-name", m_openProject));
+        addField("DESCRIPTION", height - 128.f, m_exportDescriptionInput, "Description",
+            Mod::get()->getSavedValue<std::string>("export-description", "Created with Build.geode"));
+        addField("MOD ID", height - 194.f, m_exportIDInput, "author.mod-name",
+            Mod::get()->getSavedValue<std::string>("export-id", "author." + m_openProject));
+        addField("GITHUB REPOSITORY (RECOMMENDED)", height - 260.f, m_exportRepoInput, "https://github.com/owner/repository",
+            Mod::get()->getSavedValue<std::string>("export-repository", "https://github.com/almofadaer/Mod-test"));
+
+        auto actions = CCMenu::create();
+        actions->addChild(button("Save Settings", menu_selector(BuildGeodeWorkspace::onSaveExport), 0.38f));
+        actions->addChild(button("Back", menu_selector(BuildGeodeWorkspace::onCloseExport), 0.38f));
+        actions->alignItemsHorizontallyWithPadding(16.f);
+        actions->setPosition({width / 2.f, 22.f}); panel->addChild(actions);
     }
 
 public:
     static BuildGeodeWorkspace* create() {
         auto layer = new BuildGeodeWorkspace();
-        if (layer && layer->init()) {
-            layer->autorelease();
-            return layer;
-        }
+        if (layer && layer->init()) { layer->autorelease(); return layer; }
         CC_SAFE_DELETE(layer);
         return nullptr;
     }
 
     bool init() {
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-        if (!CCLayer::init()) {
-            return false;
-        }
-
-        // Dedicated full-screen workspace layer with a clear blue background.
-        auto background = CCLayerColor::create({35, 112, 205, 255});
-        background->setContentSize(winSize);
-        background->setPosition({0.f, 0.f});
-        this->addChild(background, -10);
-
-        auto panelWidth = winSize.width * 0.86f;
-        auto panelHeight = winSize.height * 0.78f;
-        auto panel = CCLayerColor::create({18, 66, 126, 255}, panelWidth, panelHeight);
-        panel->setPosition({
-            (winSize.width - panelWidth) / 2,
-            (winSize.height - panelHeight) / 2
-        });
-        m_workspacePanel = panel;
-        this->addChild(panel);
-
-        auto title = CCLabelBMFont::create("BUILD.GEODE", "bigFont.fnt");
-        title->setScale(0.7f);
-        title->setAnchorPoint({0, 0.5f});
-        title->setPosition({28, panelHeight - 38});
-        panel->addChild(title);
-
-        auto subtitle = CCLabelBMFont::create("MOD DEVELOPMENT WORKSPACE", "goldFont.fnt");
-        subtitle->setScale(0.42f);
-        subtitle->setAnchorPoint({0, 0.5f});
-        subtitle->setPosition({30, panelHeight - 66});
-        panel->addChild(subtitle);
-
-        auto projectsTitle = CCLabelBMFont::create("PROJECTS", "bigFont.fnt");
-        projectsTitle->setScale(0.42f);
-        projectsTitle->setAnchorPoint({0, 0.5f});
-        projectsTitle->setPosition({30, panelHeight - 100});
-        panel->addChild(projectsTitle);
-
-        auto scrollHeight = panelHeight - 170.f;
-        if (scrollHeight < 90.f) scrollHeight = 90.f;
-        auto projectListWidth = panelWidth - 60.f;
-        m_projectList = geode::ScrollLayer::create({
-            projectListWidth,
-            scrollHeight
-        });
-        m_projectRowWidth = projectListWidth - 12.f;
-        m_projectList->setPosition({30.f, 64.f});
-        panel->addChild(m_projectList);
-
-        m_projects = geode::Mod::get()->getSavedValue<std::vector<std::string>>(
+        if (!CCLayer::init()) return false;
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto bg = CCLayerColor::create({35, 112, 205, 255});
+        bg->setContentSize(win); addChild(bg, -10);
+        m_projects = Mod::get()->getSavedValue<std::vector<std::string>>(
             "projects", std::vector<std::string>{"Mod Test"}
         );
-        if (m_projects.empty()) {
-            m_projects.push_back("Mod Test");
-            geode::Mod::get()->setSavedValue("projects", m_projects);
-            geode::Mod::get()->saveData();
-        }
-        m_projectCount = 0;
-        m_projectList->m_contentLayer->setContentSize({
-            m_projectRowWidth, 54.f
-        });
-        for (auto const& project : m_projects) {
-            addProjectEntry(project.c_str(), project == "Mod Test" ? "GitHub repository: almofadaer/Mod-test" : "Local project");
-        }
+        if (m_projects.empty()) m_projects.push_back("Mod Test");
+        Mod::get()->setSavedValue("projects", m_projects);
+        Mod::get()->saveData();
+        buildWorkspace();
 
-        auto addSprite = ButtonSprite::create("Add New Project");
-        addSprite->setScale(0.62f);
-        auto addButton = CCMenuItemSpriteExtra::create(
-            addSprite,
-            this,
-            menu_selector(BuildGeodeWorkspace::onAddProject)
-        );
-        auto addMenu = CCMenu::createWithItem(addButton);
-        addMenu->setPosition({panelWidth * 0.25f, 30.f});
-        panel->addChild(addMenu);
-
-        auto installSprite = ButtonSprite::create("Install Latest Build");
-        installSprite->setScale(0.62f);
-        m_installButton = CCMenuItemSpriteExtra::create(
-            installSprite,
-            this,
-            menu_selector(BuildGeodeWorkspace::onInstallLatest)
-        );
-        auto installMenu = CCMenu::createWithItem(m_installButton);
-        installMenu->setPosition({panelWidth * 0.75f, 30.f});
-        panel->addChild(installMenu);
-
-        auto closeSprite = ButtonSprite::create("Close");
-        closeSprite->setScale(0.62f);
-        auto closeButton = CCMenuItemSpriteExtra::create(
-            closeSprite,
-            this,
-            menu_selector(BuildGeodeWorkspace::onClose)
-        );
-        auto closeMenu = CCMenu::createWithItem(closeButton);
-        closeMenu->setPosition({panelWidth - 54.f, panelHeight - 34.f});
-        panel->addChild(closeMenu);
-
-        auto progressPanelWidth = panelWidth * 0.78f;
-        m_progressPanel = CCLayerColor::create(
-            {18, 66, 126, 250},
-            progressPanelWidth,
-            104.f
-        );
-        m_progressPanel->setPosition({
-            (winSize.width - progressPanelWidth) / 2,
-            (winSize.height - 104.f) / 2
-        });
-        this->addChild(m_progressPanel, 20);
-
+        auto progressWidth = win.width * 0.62f;
+        m_progressPanel = CCLayerColor::create({18, 66, 126, 250}, progressWidth, 94.f);
+        m_progressPanel->setPosition({(win.width - progressWidth) / 2.f, (win.height - 94.f) / 2.f});
+        addChild(m_progressPanel, 100);
         m_progressLabel = CCLabelBMFont::create("Preparing", "bigFont.fnt");
-        m_progressLabel->setAnchorPoint({0, 0.5f});
-        m_progressLabel->setScale(0.52f);
-        m_progressLabel->setPosition({20.f, 82.f});
-        m_progressPanel->addChild(m_progressLabel);
-
-        m_progressVersion = CCLabelBMFont::create("v0.2.5", "goldFont.fnt");
-        m_progressVersion->setAnchorPoint({0, 0.5f});
-        m_progressVersion->setScale(0.34f);
-        m_progressVersion->setPosition({20.f, 57.f});
-        m_progressPanel->addChild(m_progressVersion);
-
-        m_progressBytes = CCLabelBMFont::create("0 B / ?", "goldFont.fnt");
-        m_progressBytes->setAnchorPoint({0, 0.5f});
-        m_progressBytes->setScale(0.34f);
-        m_progressBytes->setPosition({105.f, 57.f});
-        m_progressPanel->addChild(m_progressBytes);
-
+        m_progressLabel->setAnchorPoint({0, 0.5f}); m_progressLabel->setScale(0.44f);
+        m_progressLabel->setPosition({14.f, 72.f}); m_progressPanel->addChild(m_progressLabel);
+        m_progressVersion = CCLabelBMFont::create("Latest", "goldFont.fnt");
+        m_progressVersion->setAnchorPoint({0, 0.5f}); m_progressVersion->setScale(0.28f);
+        m_progressVersion->setPosition({14.f, 47.f}); m_progressPanel->addChild(m_progressVersion);
+        m_progressBytes = CCLabelBMFont::create("Update process", "goldFont.fnt");
+        m_progressBytes->setAnchorPoint({0, 0.5f}); m_progressBytes->setScale(0.28f);
+        m_progressBytes->setPosition({96.f, 47.f}); m_progressPanel->addChild(m_progressBytes);
         m_progressPercent = CCLabelBMFont::create("0%", "goldFont.fnt");
-        m_progressPercent->setAnchorPoint({1, 0.5f});
-        m_progressPercent->setScale(0.34f);
-        m_progressPercent->setPosition({progressPanelWidth - 20.f, 57.f});
-        m_progressPanel->addChild(m_progressPercent);
-
-        auto progressTrack = CCLayerColor::create(
-            {8, 42, 86, 255},
-            progressPanelWidth - 40.f,
-            8.f
-        );
-        progressTrack->setPosition({20.f, 28.f});
-        m_progressPanel->addChild(progressTrack);
-
-        m_progressWidth = progressPanelWidth - 40.f;
+        m_progressPercent->setAnchorPoint({1, 0.5f}); m_progressPercent->setScale(0.28f);
+        m_progressPercent->setPosition({progressWidth - 14.f, 47.f}); m_progressPanel->addChild(m_progressPercent);
+        auto track = CCLayerColor::create({8, 42, 86, 255}, progressWidth - 28.f, 8.f);
+        track->setPosition({14.f, 20.f}); m_progressPanel->addChild(track);
+        m_progressWidth = progressWidth - 28.f;
         m_progressFill = CCLayerColor::create({110, 220, 255, 255}, 1.f, 8.f);
-        m_progressFill->setAnchorPoint({0, 0});
-        m_progressFill->setPosition({20.f, 28.f});
-        m_progressPanel->addChild(m_progressFill);
-        m_progressPanel->setVisible(false);
-
+        m_progressFill->setAnchorPoint({0, 0}); m_progressFill->setPosition({14.f, 20.f});
+        m_progressPanel->addChild(m_progressFill); m_progressPanel->setVisible(false);
         return true;
     }
 
     void onAddProject(CCObject*) {
-        if (m_newProjectDialog) {
-            m_newProjectDialog->removeFromParentAndCleanup(true);
-            m_newProjectDialog = nullptr;
-            m_projectNameInput = nullptr;
-        }
-
-        auto winSize = CCDirector::sharedDirector()->getWinSize();
-        if (m_workspacePanel) m_workspacePanel->setVisible(false);
-
-        // Full-screen page inside the dedicated Build.geode scene.
-        m_newProjectDialog = CCLayerColor::create({28, 34, 49, 255});
-        m_newProjectDialog->setContentSize(winSize);
-        m_newProjectDialog->setPosition({0.f, 0.f});
-        m_newProjectDialog->setZOrder(100);
-        this->addChild(m_newProjectDialog);
-
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        if (m_newProjectDialog) m_newProjectDialog->removeFromParentAndCleanup(true);
+        m_newProjectDialog = CCLayerColor::create({20, 72, 132, 255});
+        m_newProjectDialog->setContentSize(win); addChild(m_newProjectDialog, 50);
         auto title = CCLabelBMFont::create("CREATE NEW PROJECT", "bigFont.fnt");
-        title->setScale(0.72f);
-        title->setPosition({winSize.width / 2.f, winSize.height * 0.78f});
+        title->setPosition({win.width / 2.f, win.height * 0.72f}); title->setScale(0.56f);
         m_newProjectDialog->addChild(title);
-
-        auto subtitle = CCLabelBMFont::create("Choose a name for your project", "goldFont.fnt");
-        subtitle->setScale(0.48f);
-        subtitle->setPosition({winSize.width / 2.f, winSize.height * 0.68f});
-        m_newProjectDialog->addChild(subtitle);
-
-        auto inputWidth = std::min(winSize.width * 0.72f, 420.f);
-        m_projectNameInput = geode::TextInput::create(inputWidth, "Project name");
-        m_projectNameInput->setPosition({winSize.width / 2.f, winSize.height * 0.56f});
+        m_projectNameInput = geode::TextInput::create(std::min(win.width * 0.72f, 420.f), "Project name");
+        m_projectNameInput->setPosition({win.width / 2.f, win.height * 0.54f});
         m_projectNameInput->setMaxCharCount(32);
         m_projectNameInput->setCommonFilter(geode::CommonFilter::Name);
-        m_projectNameInput->setTextColor({255, 255, 255, 255});
-        m_projectNameInput->setPlaceholderColor({190, 200, 215, 255});
-        m_projectNameInput->setCaretColor({255, 255, 255, 255});
-        m_projectNameInput->setLabel("PROJECT NAME");
-        m_projectNameInput->setFontScale(0.8f);
-        m_projectNameInput->setPlaceholderScale(0.8f);
-        m_newProjectDialog->addChild(m_projectNameInput);
-
-        auto createSprite = ButtonSprite::create("Create Project");
-        createSprite->setScale(0.72f);
-        auto createButton = CCMenuItemSpriteExtra::create(
-            createSprite, this, menu_selector(BuildGeodeWorkspace::onConfirmCreateProject)
-        );
-        auto cancelSprite = ButtonSprite::create("Back");
-        cancelSprite->setScale(0.72f);
-        auto cancelButton = CCMenuItemSpriteExtra::create(
-            cancelSprite, this, menu_selector(BuildGeodeWorkspace::onCancelCreateProject)
-        );
+        m_newProjectDialog->addChild(m_projectNameInput); m_projectNameInput->focus();
         auto actions = CCMenu::create();
-        actions->addChild(createButton);
-        actions->addChild(cancelButton);
-        actions->alignItemsHorizontallyWithPadding(30.f);
-        actions->setPosition({winSize.width / 2.f, winSize.height * 0.40f});
+        actions->addChild(button("Create", menu_selector(BuildGeodeWorkspace::onConfirmCreateProject), 0.48f));
+        actions->addChild(button("Cancel", menu_selector(BuildGeodeWorkspace::onCancelCreateProject), 0.48f));
+        actions->alignItemsHorizontallyWithPadding(20.f);
+        actions->setPosition({win.width / 2.f, win.height * 0.38f});
         m_newProjectDialog->addChild(actions);
-
-        m_projectNameInput->focus();
     }
 
     void onConfirmCreateProject(CCObject*) {
         if (!m_projectNameInput) return;
-        auto name = m_projectNameInput->getString();
-        if (name.empty()) {
-            FLAlertLayer::create("Project Name Required", "Enter a name before creating the project.", "OK")->show();
-            return;
-        }
-        for (auto const& existing : m_projects) {
-            if (existing == name) {
-                FLAlertLayer::create("Project Exists", "A project with this name already exists.", "OK")->show();
-                return;
-            }
+        auto name = cleanField(m_projectNameInput->getString());
+        if (name.empty()) { FLAlertLayer::create("Project Name Required", "Enter a project name.", "OK")->show(); return; }
+        if (std::find(m_projects.begin(), m_projects.end(), name) != m_projects.end()) {
+            FLAlertLayer::create("Project Exists", "A project with this name already exists.", "OK")->show(); return;
         }
         m_projects.push_back(name);
-        geode::Mod::get()->setSavedValue("projects", m_projects);
-        auto saved = geode::Mod::get()->saveData();
-        addProjectEntry(name.c_str(), "Local project");
-        onCancelCreateProject(nullptr);
-        if (!saved) {
-            FLAlertLayer::create("Save Warning", "The project was created in this session, but Geode could not confirm saving it to disk.", "OK")->show();
-        }
+        Mod::get()->setSavedValue("projects", m_projects); Mod::get()->saveData();
+        onCancelCreateProject(nullptr); buildWorkspace();
     }
 
     void onCancelCreateProject(CCObject*) {
         if (m_newProjectDialog) {
-            m_newProjectDialog->removeFromParentAndCleanup(true);
-            m_newProjectDialog = nullptr;
+            m_newProjectDialog->removeFromParentAndCleanup(true); m_newProjectDialog = nullptr;
             m_projectNameInput = nullptr;
         }
-        if (m_workspacePanel) m_workspacePanel->setVisible(true);
+    }
+
+    void onEditProject(CCObject* sender) {
+        auto index = static_cast<std::size_t>(sender->getTag());
+        if (index >= m_projects.size()) return;
+        m_openProject = m_projects[index]; loadElements(); rebuildEditor();
+    }
+
+    void onCloseEditor(CCObject*) {
+        clearPage(m_editorLayer); m_openProject.clear(); buildWorkspace();
+    }
+
+    void onSelectElement(CCObject* sender) { m_selectedElement = sender->getTag(); rebuildEditor(); }
+    void onAddButton(CCObject*) { addElement("Button"); }
+    void onAddText(CCObject*) { addElement("Text"); }
+    void onAddPopup(CCObject*) { addElement("Popup"); }
+    void onAddToggle(CCObject*) { addElement("Toggle"); }
+    void onAddDropdown(CCObject*) { addElement("Dropdown"); }
+    void onAddSlider(CCObject*) { addElement("Slider"); }
+
+    void onToggleVisible(CCObject*) {
+        if (m_selectedElement < 0 || static_cast<std::size_t>(m_selectedElement) >= m_elements.size()) return;
+        recordUndo(); m_elements[m_selectedElement].visible = !m_elements[m_selectedElement].visible;
+        saveElements(); rebuildEditor();
+    }
+
+    void onChangeSprite(CCObject*) {
+        if (m_selectedElement < 0 || static_cast<std::size_t>(m_selectedElement) >= m_elements.size()) return;
+        static std::vector<std::string> sprites = {"Default", "GJ_button_01.png", "GJ_button_02.png", "GJ_button_03.png", "GJ_playBtn_001.png"};
+        recordUndo();
+        auto& current = m_elements[m_selectedElement].sprite;
+        auto it = std::find(sprites.begin(), sprites.end(), current);
+        current = it == sprites.end() || ++it == sprites.end() ? sprites.front() : *it;
+        saveElements(); rebuildEditor();
+    }
+
+    void onSetEvent(CCObject*) {
+        if (m_selectedElement < 0 || static_cast<std::size_t>(m_selectedElement) >= m_elements.size()) return;
+        recordUndo();
+        auto& event = m_elements[m_selectedElement].event;
+        event = event.empty() ? "onClick" : "";
+        saveElements(); rebuildEditor();
+    }
+
+    void onDeleteElement(CCObject*) {
+        if (m_selectedElement < 0 || static_cast<std::size_t>(m_selectedElement) >= m_elements.size()) return;
+        recordUndo(); m_elements.erase(m_elements.begin() + m_selectedElement);
+        m_selectedElement = m_elements.empty() ? -1 : std::min(m_selectedElement, static_cast<int>(m_elements.size()) - 1);
+        saveElements(); rebuildEditor();
+    }
+
+    void onUndo(CCObject*) {
+        if (m_undo.empty()) return;
+        m_redo.push_back(serialized());
+        auto state = m_undo.back(); m_undo.pop_back(); restore(state);
+    }
+
+    void onRedo(CCObject*) {
+        if (m_redo.empty()) return;
+        m_undo.push_back(serialized());
+        auto state = m_redo.back(); m_redo.pop_back(); restore(state);
+    }
+
+    void onOpenScript(CCObject*) {
+        if (m_selectedElement < 0 || static_cast<std::size_t>(m_selectedElement) >= m_elements.size()) {
+            FLAlertLayer::create("Script Editor", "Select an element first.", "OK")->show(); return;
+        }
+        m_textEditorMode = 1;
+        showTextEditor("SCRIPT / CONTENT EDITOR", m_elements[m_selectedElement].content);
+    }
+
+    void onTextEditorSave(CCObject*) {
+        if (!m_textEditorInput) return;
+        auto value = cleanField(m_textEditorInput->getString());
+        if (m_textEditorMode == 1 && m_selectedElement >= 0 &&
+            static_cast<std::size_t>(m_selectedElement) < m_elements.size()) {
+            recordUndo(); m_elements[m_selectedElement].content = value; saveElements();
+        }
+        if (m_textEditorLayer) {
+            m_textEditorLayer->removeFromParentAndCleanup(true);
+            m_textEditorLayer = nullptr; m_textEditorInput = nullptr;
+        }
+        rebuildEditor();
+    }
+
+    void onTextEditorCancel(CCObject*) {
+        if (m_textEditorLayer) {
+            m_textEditorLayer->removeFromParentAndCleanup(true);
+            m_textEditorLayer = nullptr; m_textEditorInput = nullptr;
+        }
+    }
+
+    void onPreview(CCObject*) { buildPreview(); }
+    void onPreviewElement(CCObject* sender) {
+        auto index = static_cast<std::size_t>(sender->getTag());
+        if (index >= m_elements.size()) return;
+        auto const& e = m_elements[index];
+        FLAlertLayer::create(e.name.c_str(), e.content.c_str(), "OK")->show();
+    }
+    void onClosePreview(CCObject*) { clearPage(m_previewLayer); }
+
+    void onOpenExport(CCObject*) { buildExportManager(); }
+
+    void onSaveExport(CCObject*) {
+        if (!m_exportNameInput || !m_exportDescriptionInput || !m_exportIDInput || !m_exportRepoInput) return;
+        auto name = cleanField(m_exportNameInput->getString());
+        auto description = cleanField(m_exportDescriptionInput->getString());
+        auto id = cleanField(m_exportIDInput->getString());
+        auto repo = cleanField(m_exportRepoInput->getString());
+        if (name.empty() || id.empty()) {
+            FLAlertLayer::create("Export Settings", "Mod Name and Mod ID are required.", "OK")->show(); return;
+        }
+        if (id.find(' ') != std::string::npos || id.find('.') == std::string::npos) {
+            FLAlertLayer::create("Invalid Mod ID", "Use a Geode ID such as author.mod-name.", "OK")->show(); return;
+        }
+        Mod::get()->setSavedValue("export-name", name);
+        Mod::get()->setSavedValue("export-description", description);
+        Mod::get()->setSavedValue("export-id", id);
+        Mod::get()->setSavedValue("export-repository", repo);
+        Mod::get()->saveData();
+        FLAlertLayer::create("Export Settings Saved", "Export metadata was saved. Remote builds still require a secure GitHub build integration.", "OK")->show();
+    }
+
+    void onCloseExport(CCObject*) {
+        clearPage(m_exportLayer);
+        if (m_editorLayer) rebuildEditor();
     }
 
     void onInstallLatest(CCObject*) {
         using namespace geode::utils::web;
-
         if (m_installing) {
-            m_updateTask.cancel();
-            finishInstallOperation();
-            hideUpdateProgress();
-            FLAlertLayer::create("Download Cancelled", "The current download or update request was cancelled.", "OK")->show();
+            m_updateTask.cancel(); finishInstall(); hideUpdateProgress();
+            FLAlertLayer::create("Download Cancelled", "The current update request was cancelled.", "OK")->show();
             return;
         }
-
-        m_installing = true;
-        setInstallButtonText("Cancel");
+        m_installing = true; setInstallButtonText("Cancel");
         setUpdateProgress("Preparing", 0.08f);
-        setUpdateProgress("Contacting GitHub", 0.28f);
-
-        auto request = WebRequest()
-            .header("Accept", "application/vnd.github+json")
+        setUpdateProgress("Contacting GitHub", 0.22f);
+        auto request = WebRequest().header("Accept", "application/vnd.github+json")
             .userAgent("Build.geode-Updater")
             .get("https://api.github.com/repos/almofadaer/Mod-test/releases/latest");
 
         m_updateTask.spawn(std::move(request), [this](WebResponse response) {
-            if (!response.ok()) {
-                showUpdateError(
-                    "Update Failed",
-                    "Could not contact GitHub. Check your Internet connection and try again."
-                );
-                return;
-            }
-
+            if (!response.ok()) { updateError("Update Failed", "Could not contact GitHub. Check your Internet connection."); return; }
             auto parsed = response.json();
-            if (!parsed) {
-                showUpdateError("Update Failed", "GitHub returned an invalid release response.");
-                return;
-            }
-
+            if (!parsed) { updateError("Update Failed", "GitHub returned an invalid release response."); return; }
             auto versionValue = parsed.unwrap()["tag_name"].asString();
-            std::string releaseVersion = versionValue ? versionValue.unwrap() : "Latest";
-
+            std::string version = versionValue ? versionValue.unwrap() : "Latest";
             auto assets = parsed.unwrap()["assets"].asArray();
-            if (!assets) {
-                showUpdateError("Update Failed", "The latest GitHub release has no downloadable assets.");
-                return;
-            }
-
-            std::string downloadURL;
+            if (!assets) { updateError("Update Failed", "The latest release has no downloadable assets."); return; }
+            std::string url;
             for (auto const& asset : assets.unwrap()) {
                 auto name = asset["name"].asString();
-                auto url = asset["browser_download_url"].asString();
-                if (name && url && name.unwrap().ends_with(".geode")) {
-                    downloadURL = url.unwrap();
-                    break;
-                }
+                auto download = asset["browser_download_url"].asString();
+                if (name && download && name.unwrap().ends_with(".geode")) { url = download.unwrap(); break; }
             }
-
-            if (downloadURL.empty()) {
-                showUpdateError(
-                    "Update Failed",
-                    "No Android .geode package was found in the latest GitHub release."
-                );
-                return;
-            }
+            if (url.empty()) { updateError("Update Failed", "No .geode package was found in the latest release."); return; }
 
             Ref<BuildGeodeWorkspace> self(this);
-            setDownloadProgress(releaseVersion, 0, 0);
-            auto download = WebRequest()
-                .userAgent("Build.geode-Updater")
-                .onProgress([self, releaseVersion](WebProgress const& progress) {
-                    auto received = progress.downloaded();
-                    auto total = progress.downloadTotal();
-                    geode::queueInMainThread([self, releaseVersion, received, total] {
-                        if (self) self->setDownloadProgress(releaseVersion, received, total);
+            setDownloadProgress(version, 0, 0);
+            auto task = WebRequest().userAgent("Build.geode-Updater")
+                .onProgress([self, version](WebProgress const& progress) {
+                    auto received = progress.downloaded(), total = progress.downloadTotal();
+                    geode::queueInMainThread([self, version, received, total] {
+                        if (self) self->setDownloadProgress(version, received, total);
                     });
-                })
-                .get(downloadURL);
+                }).get(url);
 
-            m_updateTask.spawn(std::move(download), [this](WebResponse package) {
-                if (!package.ok()) {
-                    showUpdateError("Update Failed", "The latest .geode package could not be downloaded.");
-                    return;
-                }
-
+            m_updateTask.spawn(std::move(task), [this](WebResponse package) {
+                if (!package.ok()) { updateError("Update Failed", "The latest .geode package could not be downloaded."); return; }
                 setUpdateProgress("Installing", 0.88f);
-                auto packagePath = geode::Mod::get()->getPackagePath();
-                if (packagePath.empty()) {
-                    showUpdateError(
-                        "Install Failed",
-                        "Geode did not provide the current mod package path."
-                    );
-                    return;
-                }
-
-                auto installed = package.into(packagePath);
-                if (!installed) {
-                    showUpdateError(
-                        "Install Failed",
-                        "The new package could not replace the installed mod. Check Geode's folder permissions."
-                    );
-                    return;
-                }
-
+                auto path = Mod::get()->getPackagePath();
+                if (path.empty()) { updateError("Install Failed", "Geode did not provide the current package path."); return; }
+                auto installed = package.into(path);
+                if (!installed) { updateError("Install Failed", "The new package could not replace the installed mod."); return; }
                 setUpdateProgress("Installing", 1.f);
-                FLAlertLayer::create(
-                    "Update Installed",
-                    "Build.geode was updated successfully. Geometry Dash will restart to load the new version.",
-                    "OK"
-                )->show();
-
+                finishInstall();
+                FLAlertLayer::create("Update Installed", "Build.geode was updated. Geometry Dash will restart to load the new version.", "OK")->show();
                 geode::utils::game::restart(true);
             });
         });
     }
 
-    void onClose(CCObject*) {
-        CCDirector::sharedDirector()->popScene();
-    }
+    void onClose(CCObject*) { CCDirector::sharedDirector()->popScene(); }
 };
 
 class $modify(BuildGeodeMenuLayer, MenuLayer) {
     bool init() {
-        if (!MenuLayer::init()) {
-            return false;
-        }
-
+        if (!MenuLayer::init()) return false;
         auto menu = this->getChildByID("bottom-menu");
-        if (!menu) {
-            log::error("Build.geode: bottom-menu was not found");
-            return true;
-        }
-
-        auto buildSprite = ButtonSprite::create("Build");
-        buildSprite->setScale(0.68f);
-        auto button = CCMenuItemSpriteExtra::create(
-            buildSprite,
-            this,
-            menu_selector(BuildGeodeMenuLayer::onBuildGeode)
+        if (!menu) { log::error("Build.geode: bottom-menu was not found"); return true; }
+        auto sprite = ButtonSprite::create("Build");
+        sprite->setScale(0.62f);
+        auto item = CCMenuItemSpriteExtra::create(
+            sprite, this, menu_selector(BuildGeodeMenuLayer::onBuildGeode)
         );
-
-        button->setID("build-geode-button"_spr);
-        menu->addChild(button);
-        menu->updateLayout();
+        item->setID("build-geode-button"_spr);
+        menu->addChild(item); menu->updateLayout();
         return true;
     }
 
     void onBuildGeode(CCObject*) {
-        auto scene = CCDirector::sharedDirector()->getRunningScene();
-        if (!scene) {
-            log::error("Build.geode: running scene was not found");
-            return;
-        }
-
+        auto scene = CCScene::create();
         auto workspace = BuildGeodeWorkspace::create();
         if (workspace) {
-            auto workspaceScene = CCScene::create();
-            workspaceScene->addChild(workspace);
-            CCDirector::sharedDirector()->pushScene(workspaceScene);
+            scene->addChild(workspace);
+            CCDirector::sharedDirector()->pushScene(scene);
         }
     }
 };
