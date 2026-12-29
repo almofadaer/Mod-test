@@ -11,6 +11,10 @@ class BuildGeodeWorkspace : public CCLayerColor {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
     std::vector<std::string> m_projects;
+    CCLayerColor* m_projectEditor = nullptr;
+    CCLayerColor* m_editorCanvas = nullptr;
+    unsigned int m_editorElementCount = 0;
+    std::string m_openProject;
     CCLayerColor* m_newProjectDialog = nullptr;
     geode::TextInput* m_projectNameInput = nullptr;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
@@ -55,23 +59,113 @@ class BuildGeodeWorkspace : public CCLayerColor {
     }
 
     void addProjectEntry(char const* name, char const* detail) {
+        auto rowWidth = m_projectList->getScaledContentWidth() - 12.f;
+        constexpr float rowHeight = 42.f;
         auto entry = CCNode::create();
-        entry->setContentSize({m_projectList->getScaledContentWidth() - 12.f, 34.f});
+        entry->setContentSize({rowWidth, rowHeight});
 
         auto title = CCLabelBMFont::create(name, "bigFont.fnt");
         title->setAnchorPoint({0, 0.5f});
-        title->setPosition({8.f, 21.f});
-        title->setScale(0.42f);
+        title->setPosition({8.f, 27.f});
+        title->setScale(0.38f);
         entry->addChild(title);
 
         auto subtitle = CCLabelBMFont::create(detail, "goldFont.fnt");
         subtitle->setAnchorPoint({0, 0.5f});
-        subtitle->setPosition({8.f, 8.f});
-        subtitle->setScale(0.28f);
+        subtitle->setPosition({8.f, 10.f});
+        subtitle->setScale(0.26f);
         entry->addChild(subtitle);
 
+        auto editSprite = ButtonSprite::create("Edit");
+        editSprite->setScale(0.48f);
+        auto editButton = CCMenuItemSpriteExtra::create(
+            editSprite,
+            this,
+            menu_selector(BuildGeodeWorkspace::onEditProject)
+        );
+        editButton->setTag(static_cast<int>(m_projectCount));
+        auto editMenu = CCMenu::createWithItem(editButton);
+        editMenu->setPosition({rowWidth - 36.f, rowHeight / 2.f});
+        entry->addChild(editMenu);
+
+        auto contentHeight = rowHeight * static_cast<float>(m_projectCount + 1);
+        m_projectList->m_contentLayer->setContentSize({rowWidth, contentHeight});
+        entry->setPosition({0.f, rowHeight * static_cast<float>(m_projectCount)});
         m_projectList->m_contentLayer->addChild(entry);
-        m_projectList->m_contentLayer->updateLayout();
+        ++m_projectCount;
+    }
+
+    void openProjectEditor(std::string const& projectName) {
+        if (m_projectEditor) {
+            m_projectEditor->removeFromParentAndCleanup(true);
+            m_projectEditor = nullptr;
+        }
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto panelWidth = winSize.width * 0.82f;
+        auto panelHeight = winSize.height * 0.76f;
+        m_projectEditor = CCLayerColor::create({12, 16, 26, 248});
+        m_projectEditor->setContentSize(winSize);
+        m_projectEditor->setZOrder(80);
+        this->addChild(m_projectEditor);
+
+        auto panel = CCLayerColor::create({28, 34, 49, 255}, panelWidth, panelHeight);
+        panel->setPosition({(winSize.width - panelWidth) / 2.f, (winSize.height - panelHeight) / 2.f});
+        m_projectEditor->addChild(panel);
+
+        auto heading = CCLabelBMFont::create("PROJECT EDITOR", "bigFont.fnt");
+        heading->setAnchorPoint({0, 0.5f});
+        heading->setScale(0.62f);
+        heading->setPosition({22.f, panelHeight - 30.f});
+        panel->addChild(heading);
+
+        auto projectLabel = CCLabelBMFont::create(projectName.c_str(), "goldFont.fnt");
+        projectLabel->setAnchorPoint({0, 0.5f});
+        projectLabel->setScale(0.42f);
+        projectLabel->setPosition({24.f, panelHeight - 58.f});
+        panel->addChild(projectLabel);
+
+        auto canvasHeight = panelHeight - 112.f;
+        m_editorCanvas = CCLayerColor::create({19, 25, 38, 255}, panelWidth - 44.f, canvasHeight);
+        m_editorCanvas->setPosition({22.f, 58.f});
+        panel->addChild(m_editorCanvas);
+
+        auto canvasTitle = CCLabelBMFont::create("VISUAL EDITOR", "bigFont.fnt");
+        canvasTitle->setScale(0.42f);
+        canvasTitle->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 24.f});
+        m_editorCanvas->addChild(canvasTitle);
+
+        auto hint = CCLabelBMFont::create("Choose an element to add to this project", "goldFont.fnt");
+        hint->setScale(0.32f);
+        hint->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 49.f});
+        m_editorCanvas->addChild(hint);
+
+        auto closeSprite = ButtonSprite::create("Back to Projects");
+        closeSprite->setScale(0.55f);
+        auto closeButton = CCMenuItemSpriteExtra::create(
+            closeSprite, this, menu_selector(BuildGeodeWorkspace::onCloseProjectEditor)
+        );
+        auto closeMenu = CCMenu::createWithItem(closeButton);
+        closeMenu->setPosition({panelWidth - 82.f, panelHeight - 30.f});
+        panel->addChild(closeMenu);
+
+        m_openProject = projectName;
+        m_editorElementCount = 0;
+    }
+
+    void onEditProject(CCObject* sender) {
+        auto index = static_cast<std::size_t>(sender->getTag());
+        if (index >= m_projects.size()) return;
+        openProjectEditor(m_projects[index]);
+    }
+
+    void onCloseProjectEditor(CCObject*) {
+        if (m_projectEditor) {
+            m_projectEditor->removeFromParentAndCleanup(true);
+            m_projectEditor = nullptr;
+            m_editorCanvas = nullptr;
+        }
+        m_openProject.clear();
     }
 
     void setUpdateProgress(char const* status, float progress) {
@@ -155,13 +249,19 @@ public:
             scrollHeight
         });
         m_projectList->setPosition({30.f, 64.f});
-        m_projectList->m_contentLayer->setLayout(
-            geode::ScrollLayer::createDefaultListLayout(6.f)
-        );
         panel->addChild(m_projectList);
 
-        m_projects = geode::Mod::get()->getSavedValue<std::vector<std::string>>("projects", {"Mod Test"});
-        if (m_projects.empty()) m_projects.push_back("Mod Test");
+        m_projects = geode::Mod::get()->getSavedValue<std::vector<std::string>>(
+            "projects", std::vector<std::string>{"Mod Test"}
+        );
+        if (m_projects.empty()) {
+            m_projects.push_back("Mod Test");
+            geode::Mod::get()->setSavedValue("projects", m_projects);
+            geode::Mod::get()->saveData();
+        }
+        m_projectList->m_contentLayer->setContentSize({
+            m_projectList->getScaledContentWidth() - 12.f, 42.f
+        });
         for (auto const& project : m_projects) {
             addProjectEntry(project.c_str(), project == "Mod Test" ? "GitHub repository: almofadaer/Mod-test" : "Local project");
         }
