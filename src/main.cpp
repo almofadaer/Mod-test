@@ -4,11 +4,11 @@
 using namespace geode::prelude;
 
 class $modify(MenuLayer) {
-	void onNews(CCObject*) {
-		FLAlertLayer::create(
-			"Geode",
-			"Hello World from my Custom Mod!",
-			"OK"
-		)->show();
-	}
+    void onNews(CCObject*) {
+        FLAlertLayer::create(
+            "Build.geode",
+            "Build.geode is installed! The Export Manager is the first feature in development.",
+            "OK"
+        )->show();
+    }
 };
