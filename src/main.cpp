@@ -10,6 +10,8 @@ class BuildGeodeWorkspace : public CCLayerColor {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
+    CCMenuItemSpriteExtra* m_installButton = nullptr;
+    bool m_installing = false;
 
     CCLayerColor* m_progressPanel = nullptr;
     CCLabelBMFont* m_progressLabel = nullptr;
@@ -79,7 +81,17 @@ class BuildGeodeWorkspace : public CCLayerColor {
         if (m_progressPanel) m_progressPanel->setVisible(false);
     }
 
+    void setInstallButtonText(char const* text) {
+        if (m_installButton) m_installButton->setNormalImage(ButtonSprite::create(text));
+    }
+
+    void finishInstallOperation() {
+        m_installing = false;
+        setInstallButtonText("Install Latest Build");
+    }
+
     void showUpdateError(char const* title, char const* message) {
+        finishInstallOperation();
         hideUpdateProgress();
         FLAlertLayer::create(title, message, "OK")->show();
     }
@@ -147,17 +159,19 @@ public:
             this,
             menu_selector(BuildGeodeWorkspace::onAddProject)
         );
+        addButton->setScale(0.62f);
         auto addMenu = CCMenu::createWithItem(addButton);
-        addMenu->setPosition({panelWidth * 0.27f, 30.f});
+        addMenu->setPosition({panelWidth * 0.25f, 30.f});
         panel->addChild(addMenu);
 
-        auto installButton = CCMenuItemSpriteExtra::create(
+        m_installButton = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Install Latest Build"),
             this,
             menu_selector(BuildGeodeWorkspace::onInstallLatest)
         );
-        auto installMenu = CCMenu::createWithItem(installButton);
-        installMenu->setPosition({panelWidth * 0.69f, 30.f});
+        m_installButton->setScale(0.62f);
+        auto installMenu = CCMenu::createWithItem(m_installButton);
+        installMenu->setPosition({panelWidth * 0.75f, 30.f});
         panel->addChild(installMenu);
 
         auto closeButton = CCMenuItemSpriteExtra::create(
@@ -165,6 +179,7 @@ public:
             this,
             menu_selector(BuildGeodeWorkspace::onClose)
         );
+        closeButton->setScale(0.62f);
         auto closeMenu = CCMenu::createWithItem(closeButton);
         closeMenu->setPosition({panelWidth - 54.f, panelHeight - 34.f});
         panel->addChild(closeMenu);
@@ -232,6 +247,16 @@ public:
     void onInstallLatest(CCObject*) {
         using namespace geode::utils::web;
 
+        if (m_installing) {
+            m_updateTask.cancel();
+            finishInstallOperation();
+            hideUpdateProgress();
+            FLAlertLayer::create("Download Cancelled", "The current download or update request was cancelled.", "OK")->show();
+            return;
+        }
+
+        m_installing = true;
+        setInstallButtonText("Cancel");
         setUpdateProgress("Preparing", 0.08f);
         setUpdateProgress("Contacting GitHub", 0.28f);
 
@@ -356,6 +381,7 @@ class $modify(BuildGeodeMenuLayer, MenuLayer) {
         );
 
         button->setID("build-geode-button"_spr);
+        button->setScale(0.68f);
         menu->addChild(button);
         menu->updateLayout();
         return true;
