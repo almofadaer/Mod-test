@@ -415,40 +415,102 @@ public:
                 .get("https://api.github.com/repos/almofadaer/Mod-test/releases/latest"),
             [this](web::WebResponse response) {
                 if (!response.ok()) {
-                    FLAlertLayer::create("Update failed", fmt::format("Could not check GitHub Releases (HTTP {}).", response.code()), "OK")->show();
+                    FLAlertLayer::create("Update check failed",
+                        fmt::format("GitHub returned HTTP {} while checking releases.", response.code()), "OK")->show();
                     return;
                 }
+
                 auto parsed = response.json();
                 if (parsed.isErr()) {
-                    FLAlertLayer::create("Update failed", "GitHub returned invalid release information.", "OK")->show();
+                    FLAlertLayer::create("Update check failed", "GitHub returned invalid release information.", "OK")->show();
                     return;
                 }
-                auto tag = parsed.unwrap()["tag_name"].asString().unwrapOr("");
+
+                auto release = parsed.unwrap();
+                auto tag = release["tag_name"].asString().unwrapOr("");
                 if (tag.empty()) {
-                    FLAlertLayer::create("Update failed", "The latest release did not contain a version tag.", "OK")->show();
+                    FLAlertLayer::create("Update check failed", "The latest release has no version tag.", "OK")->show();
                     return;
                 }
-                auto url = "https://github.com/almofadaer/Mod-test/releases/download/" + tag +
-                    "/almofadaer.mod-test-" + tag + ".geode";
+
+                auto latestVersionResult = VersionInfo::parse(tag);
+                if (latestVersionResult.isErr()) {
+                    FLAlertLayer::create("Update check failed",
+                        fmt::format("GitHub release tag '{}' is not a valid version.", tag), "OK")->show();
+                    return;
+                }
+
+                auto currentVersion = Mod::get()->getVersion();
+                auto latestVersion = latestVersionResult.unwrap();
+                if (latestVersion <= currentVersion) {
+                    FLAlertLayer::create(
+                        "Already up to date",
+                        fmt::format("Build.geode {} is already the latest version available ({}).",
+                            currentVersion.toVString(), tag),
+                        "OK"
+                    )->show();
+                    return;
+                }
+
+                auto expectedAsset = "almofadaer.mod-test-" + tag + ".geode";
+                auto assetsResult = release["assets"].asArray();
+                if (assetsResult.isErr()) {
+                    FLAlertLayer::create("Download failed", "The GitHub release does not contain a valid assets list.", "OK")->show();
+                    return;
+                }
+
+                std::string downloadURL;
+                for (auto const& asset : assetsResult.unwrap()) {
+                    auto name = asset["name"].asString().unwrapOr("");
+                    if (name == expectedAsset) {
+                        downloadURL = asset["browser_download_url"].asString().unwrapOr("");
+                        break;
+                    }
+                }
+
+                if (downloadURL.empty()) {
+                    FLAlertLayer::create(
+                        "Download failed",
+                        fmt::format("Release {} does not contain the expected file: {}", tag, expectedAsset),
+                        "OK"
+                    )->show();
+                    return;
+                }
+
+                FLAlertLayer::create("Downloading update",
+                    fmt::format("Downloading Build.geode {}...", tag), "OK")->show();
+
                 m_packageTask.spawn(
-                    web::WebRequest().get(url),
-                    [this, tag](web::WebResponse package) {
+                    web::WebRequest().get(downloadURL),
+                    [this, tag, expectedAsset](web::WebResponse package) {
                         if (!package.ok()) {
-                            FLAlertLayer::create("Download failed", fmt::format("Could not download Build.geode {} (HTTP {}).", tag, package.code()), "OK")->show();
+                            FLAlertLayer::create("Download failed",
+                                fmt::format("GitHub returned HTTP {} while downloading {}.", package.code(), expectedAsset),
+                                "OK")->show();
                             return;
                         }
+
+                        if (package.data().empty()) {
+                            FLAlertLayer::create("Download failed", "GitHub returned an empty .geode file.", "OK")->show();
+                            return;
+                        }
+
                         auto target = Mod::get()->getPackagePath();
                         auto saved = package.into(target);
                         if (saved.isErr()) {
-                            FLAlertLayer::create("Install failed", fmt::format("The new package could not be saved: {}", saved.unwrapErr()), "OK")->show();
+                            FLAlertLayer::create("Install failed",
+                                fmt::format("Could not save the update to the installed package path: {}", saved.unwrapErr()),
+                                "OK")->show();
                             return;
                         }
+
                         FLAlertLayer::create(
                             "Update downloaded",
-                            fmt::format("Build.geode {} was downloaded and placed over the installed package. Restart Geometry Dash to load the update.", tag),
+                            fmt::format("Build.geode {} was downloaded successfully. Restart Geometry Dash to load the new version.", tag),
                             "OK"
                         )->show();
-                        log::info("Build.geode {} downloaded to {}", tag, target);
+                        log::info("Build.geode {} downloaded ({} bytes) to {}",
+                            tag, package.data().size(), target);
                     }
                 );
             }
