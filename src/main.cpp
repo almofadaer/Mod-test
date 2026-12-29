@@ -11,6 +11,11 @@ class BuildGeodeWorkspace : public CCLayerColor {
     unsigned int m_projectCount = 0;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
 
+    CCLayerColor* m_progressPanel = nullptr;
+    CCLabelBMFont* m_progressLabel = nullptr;
+    CCLayerColor* m_progressFill = nullptr;
+    float m_progressWidth = 0.f;
+
     void addProjectEntry(char const* name, char const* detail) {
         auto entry = CCNode::create();
         entry->setContentSize({m_projectList->getScaledContentWidth() - 12.f, 34.f});
@@ -29,6 +34,22 @@ class BuildGeodeWorkspace : public CCLayerColor {
 
         m_projectList->m_contentLayer->addChild(entry);
         m_projectList->m_contentLayer->updateLayout();
+    }
+
+    void setUpdateProgress(char const* status, float progress) {
+        if (!m_progressPanel) return;
+        m_progressLabel->setString(status);
+        m_progressFill->setContentSize({m_progressWidth * progress, 8.f});
+        m_progressPanel->setVisible(true);
+    }
+
+    void hideUpdateProgress() {
+        if (m_progressPanel) m_progressPanel->setVisible(false);
+    }
+
+    void showUpdateError(char const* title, char const* message) {
+        hideUpdateProgress();
+        FLAlertLayer::create(title, message, "OK")->show();
     }
 
 public:
@@ -116,6 +137,39 @@ public:
         closeMenu->setPosition({panelWidth - 54.f, panelHeight - 34.f});
         panel->addChild(closeMenu);
 
+        auto progressPanelWidth = panelWidth * 0.72f;
+        m_progressPanel = CCLayerColor::create(
+            {18, 23, 36, 250},
+            progressPanelWidth,
+            92.f
+        );
+        m_progressPanel->setPosition({
+            (winSize.width - progressPanelWidth) / 2,
+            (winSize.height - 92.f) / 2
+        });
+        this->addChild(m_progressPanel, 20);
+
+        m_progressLabel = CCLabelBMFont::create("Preparing", "bigFont.fnt");
+        m_progressLabel->setAnchorPoint({0, 0.5f});
+        m_progressLabel->setScale(0.52f);
+        m_progressLabel->setPosition({20.f, 64.f});
+        m_progressPanel->addChild(m_progressLabel);
+
+        auto progressTrack = CCLayerColor::create(
+            {65, 72, 88, 255},
+            progressPanelWidth - 40.f,
+            8.f
+        );
+        progressTrack->setPosition({20.f, 28.f});
+        m_progressPanel->addChild(progressTrack);
+
+        m_progressWidth = progressPanelWidth - 40.f;
+        m_progressFill = CCLayerColor::create({76, 170, 255, 255}, 1.f, 8.f);
+        m_progressFill->setAnchorPoint({0, 0});
+        m_progressFill->setPosition({20.f, 28.f});
+        m_progressPanel->addChild(m_progressFill);
+        m_progressPanel->setVisible(false);
+
         return true;
     }
 
@@ -128,11 +182,8 @@ public:
     void onInstallLatest(CCObject*) {
         using namespace geode::utils::web;
 
-        FLAlertLayer::create(
-            "Install Latest Build",
-            "Checking the latest Build.geode release on GitHub...",
-            "OK"
-        )->show();
+        setUpdateProgress("Preparing", 0.08f);
+        setUpdateProgress("Contacting GitHub", 0.28f);
 
         auto request = WebRequest()
             .header("Accept", "application/vnd.github+json")
@@ -141,23 +192,22 @@ public:
 
         m_updateTask.spawn(std::move(request), [this](WebResponse response) {
             if (!response.ok()) {
-                FLAlertLayer::create(
+                showUpdateError(
                     "Update Failed",
-                    "Could not contact GitHub. Check your Internet connection and try again.",
-                    "OK"
-                )->show();
+                    "Could not contact GitHub. Check your Internet connection and try again."
+                );
                 return;
             }
 
             auto parsed = response.json();
             if (!parsed) {
-                FLAlertLayer::create("Update Failed", "GitHub returned an invalid release response.", "OK")->show();
+                showUpdateError("Update Failed", "GitHub returned an invalid release response.");
                 return;
             }
 
             auto assets = parsed.unwrap()["assets"].asArray();
             if (!assets) {
-                FLAlertLayer::create("Update Failed", "The latest GitHub release has no downloadable assets.", "OK")->show();
+                showUpdateError("Update Failed", "The latest GitHub release has no downloadable assets.");
                 return;
             }
 
@@ -172,53 +222,51 @@ public:
             }
 
             if (downloadURL.empty()) {
-                FLAlertLayer::create(
+                showUpdateError(
                     "Update Failed",
-                    "No Android .geode package was found in the latest GitHub release.",
-                    "OK"
-                )->show();
+                    "No Android .geode package was found in the latest GitHub release."
+                );
                 return;
             }
 
-            FLAlertLayer::create(
-                "Downloading Update",
-                "The latest package was found. Downloading and installing it now...",
-                "OK"
-            )->show();
-
+            setUpdateProgress("Downloading", 0.62f);
             auto download = WebRequest()
                 .userAgent("Build.geode-Updater")
                 .get(downloadURL);
 
             m_updateTask.spawn(std::move(download), [this](WebResponse package) {
                 if (!package.ok()) {
-                    FLAlertLayer::create("Update Failed", "The latest .geode package could not be downloaded.", "OK")->show();
+                    showUpdateError("Update Failed", "The latest .geode package could not be downloaded.");
                     return;
                 }
 
+                setUpdateProgress("Installing", 0.88f);
                 auto packagePath = geode::Mod::get()->getPackagePath();
                 if (packagePath.empty()) {
-                    FLAlertLayer::create("Install Failed", "Geode did not provide the current mod package path.", "OK")->show();
+                    showUpdateError(
+                        "Install Failed",
+                        "Geode did not provide the current mod package path."
+                    );
                     return;
                 }
 
                 auto installed = package.into(packagePath);
                 if (!installed) {
-                    FLAlertLayer::create(
+                    showUpdateError(
                         "Install Failed",
-                        "The new package could not replace the installed mod. Check Geode's folder permissions.",
-                        "OK"
-                    )->show();
+                        "The new package could not replace the installed mod. Check Geode's folder permissions."
+                    );
                     return;
                 }
 
+                setUpdateProgress("Installing", 1.f);
                 FLAlertLayer::create(
                     "Update Installed",
                     "Build.geode was updated successfully. Geometry Dash will restart to load the new version.",
                     "OK"
                 )->show();
 
-                geode::utils::game::restart();
+                geode::utils::game::restart(true);
             });
         });
     }
