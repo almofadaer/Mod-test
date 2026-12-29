@@ -16,6 +16,7 @@ class BuildGeodeWorkspace : public CCLayerColor {
     unsigned int m_editorElementCount = 0;
     std::string m_openProject;
     CCLayerColor* m_newProjectDialog = nullptr;
+    CCLayerColor* m_workspacePanel = nullptr;
     geode::TextInput* m_projectNameInput = nullptr;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
     CCMenuItemSpriteExtra* m_installButton = nullptr;
@@ -222,6 +223,7 @@ public:
             (winSize.width - panelWidth) / 2,
             (winSize.height - panelHeight) / 2
         });
+        m_workspacePanel = panel;
         this->addChild(panel);
 
         auto title = CCLabelBMFont::create("BUILD.GEODE", "bigFont.fnt");
@@ -359,33 +361,57 @@ public:
             m_newProjectDialog = nullptr;
             m_projectNameInput = nullptr;
         }
+
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto dialogWidth = std::min(winSize.width * 0.78f, 360.f);
-        m_newProjectDialog = CCLayerColor::create({16, 21, 34, 250}, dialogWidth, 142.f);
-        m_newProjectDialog->setPosition({(winSize.width - dialogWidth) / 2.f, (winSize.height - 142.f) / 2.f});
-        m_newProjectDialog->setZOrder(50);
+        if (m_workspacePanel) m_workspacePanel->setVisible(false);
+
+        // Full-screen page inside the dedicated Build.geode scene.
+        m_newProjectDialog = CCLayerColor::create({28, 34, 49, 255});
+        m_newProjectDialog->setContentSize(winSize);
+        m_newProjectDialog->setPosition({0.f, 0.f});
+        m_newProjectDialog->setZOrder(100);
         this->addChild(m_newProjectDialog);
-        auto heading = CCLabelBMFont::create("CREATE PROJECT", "bigFont.fnt");
-        heading->setScale(0.55f);
-        heading->setPosition({dialogWidth / 2.f, 116.f});
-        m_newProjectDialog->addChild(heading);
-        m_projectNameInput = geode::TextInput::create(dialogWidth - 36.f, "Project name");
-        m_projectNameInput->setPosition({dialogWidth / 2.f, 76.f});
+
+        auto title = CCLabelBMFont::create("CREATE NEW PROJECT", "bigFont.fnt");
+        title->setScale(0.72f);
+        title->setPosition({winSize.width / 2.f, winSize.height * 0.78f});
+        m_newProjectDialog->addChild(title);
+
+        auto subtitle = CCLabelBMFont::create("Choose a name for your project", "goldFont.fnt");
+        subtitle->setScale(0.48f);
+        subtitle->setPosition({winSize.width / 2.f, winSize.height * 0.68f});
+        m_newProjectDialog->addChild(subtitle);
+
+        auto inputWidth = std::min(winSize.width * 0.72f, 420.f);
+        m_projectNameInput = geode::TextInput::create(inputWidth, "Project name");
+        m_projectNameInput->setPosition({winSize.width / 2.f, winSize.height * 0.56f});
         m_projectNameInput->setMaxCharCount(32);
         m_projectNameInput->setCommonFilter(geode::CommonFilter::Name);
+        m_projectNameInput->setTextColor({255, 255, 255, 255});
+        m_projectNameInput->setPlaceholderColor({190, 200, 215, 255});
+        m_projectNameInput->setCaretColor({255, 255, 255, 255});
+        m_projectNameInput->setLabel("PROJECT NAME");
+        m_projectNameInput->setFontScale(0.8f);
+        m_projectNameInput->setPlaceholderScale(0.8f);
         m_newProjectDialog->addChild(m_projectNameInput);
-        auto createSprite = ButtonSprite::create("Create");
-        createSprite->setScale(0.65f);
-        auto createButton = CCMenuItemSpriteExtra::create(createSprite, this, menu_selector(BuildGeodeWorkspace::onConfirmCreateProject));
-        auto cancelSprite = ButtonSprite::create("Cancel");
-        cancelSprite->setScale(0.65f);
-        auto cancelButton = CCMenuItemSpriteExtra::create(cancelSprite, this, menu_selector(BuildGeodeWorkspace::onCancelCreateProject));
+
+        auto createSprite = ButtonSprite::create("Create Project");
+        createSprite->setScale(0.72f);
+        auto createButton = CCMenuItemSpriteExtra::create(
+            createSprite, this, menu_selector(BuildGeodeWorkspace::onConfirmCreateProject)
+        );
+        auto cancelSprite = ButtonSprite::create("Back");
+        cancelSprite->setScale(0.72f);
+        auto cancelButton = CCMenuItemSpriteExtra::create(
+            cancelSprite, this, menu_selector(BuildGeodeWorkspace::onCancelCreateProject)
+        );
         auto actions = CCMenu::create();
         actions->addChild(createButton);
         actions->addChild(cancelButton);
-        actions->alignItemsHorizontallyWithPadding(18.f);
-        actions->setPosition({dialogWidth / 2.f, 27.f});
+        actions->alignItemsHorizontallyWithPadding(30.f);
+        actions->setPosition({winSize.width / 2.f, winSize.height * 0.40f});
         m_newProjectDialog->addChild(actions);
+
         m_projectNameInput->focus();
     }
 
@@ -418,6 +444,7 @@ public:
             m_newProjectDialog = nullptr;
             m_projectNameInput = nullptr;
         }
+        if (m_workspacePanel) m_workspacePanel->setVisible(true);
     }
 
     void onInstallLatest(CCObject*) {
@@ -534,7 +561,7 @@ public:
     }
 
     void onClose(CCObject*) {
-        this->removeFromParentAndCleanup(true);
+        CCDirector::sharedDirector()->popScene();
     }
 };
 
@@ -573,7 +600,9 @@ class $modify(BuildGeodeMenuLayer, MenuLayer) {
 
         auto workspace = BuildGeodeWorkspace::create();
         if (workspace) {
-            scene->addChild(workspace, 1000);
+            auto workspaceScene = CCScene::create();
+            workspaceScene->addChild(workspace);
+            CCDirector::sharedDirector()->pushScene(workspaceScene);
         }
     }
 };

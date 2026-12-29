@@ -9,7 +9,7 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.2.9",
+  "version": "v0.3.0",
   "developer": "almofadaer",
   "description": "Create, edit, and export Geometry Dash mods.",
   "settings": {
