@@ -9,7 +9,7 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.0",
+  "version": "v0.6.1",
   "developer": "almofadaer",
-  "description": "A rebuilt Geometry Dash mod project workspace with project management, visual elements, editing, and preview."
+  "description": "Build.geode with a working scrollable project list and in-game latest release download."
 }

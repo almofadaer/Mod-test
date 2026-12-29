@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/utils/web.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <algorithm>
 #include <string>
@@ -33,6 +34,8 @@ class BuildGeodeApp final : public CCLayer {
     int m_selected = -1;
     CCLayer* m_pageRoot = nullptr;
     geode::ScrollLayer* m_scroll = nullptr;
+    async::TaskHolder<web::WebResponse> m_releaseTask;
+    async::TaskHolder<web::WebResponse> m_packageTask;
     geode::TextInput* m_nameInput = nullptr;
     geode::TextInput* m_valueInput = nullptr;
     CCLayer* m_dialog = nullptr;
@@ -135,10 +138,15 @@ class BuildGeodeApp final : public CCLayer {
         auto listH = top - bottom - 54.f;
         m_scroll = geode::ScrollLayer::create({leftW - margin - 22.f, listH});
         m_scroll->setPosition({12.f, 12.f});
+        m_scroll->setStealingTouches(true);
+        m_scroll->setCancelTouchLimit(8.f);
         listCard->addChild(m_scroll);
         constexpr float rowH = 48.f;
         auto contentH = std::max(listH, rowH * static_cast<float>(m_projects.size()));
         m_scroll->m_contentLayer->setContentSize({leftW - margin - 30.f, contentH});
+        // ScrollLayer starts with a viewport-sized content layer. After expanding it,
+        // explicitly place it at the top; this is also how Geode's own ModList does it.
+        m_scroll->scrollToTop();
         for (std::size_t i = 0; i < m_projects.size(); ++i) {
             auto row = card(m_scroll->m_contentLayer, 0, contentH - rowH * static_cast<float>(i + 1),
                 leftW - margin - 34.f, 42.f, {35, 64, 94, 255});
@@ -399,7 +407,50 @@ public:
         FLAlertLayer::create("Script Editor", "The full multiline code editor is not part of this clean rebuild yet. Element editing and preview are available.", "OK")->show();
     }
     void onInstall(CCObject*) {
-        FLAlertLayer::create("Install Latest", "Use the latest release package from the Build.geode GitHub Releases page. In-game installation will be reintroduced after the new interface is verified.", "OK")->show();
+        FLAlertLayer::create("Install Latest", "Checking the latest Build.geode release...", "OK")->show();
+        m_releaseTask.spawn(
+            web::WebRequest().header("Accept", "application/vnd.github+json")
+                .get("https://api.github.com/repos/almofadaer/Mod-test/releases/latest"),
+            [this](web::WebResponse response) {
+                if (!response.ok()) {
+                    FLAlertLayer::create("Update failed", fmt::format("Could not check GitHub Releases (HTTP {}).", response.code()), "OK")->show();
+                    return;
+                }
+                auto parsed = response.json();
+                if (parsed.isErr()) {
+                    FLAlertLayer::create("Update failed", "GitHub returned invalid release information.", "OK")->show();
+                    return;
+                }
+                auto tag = parsed.unwrap()["tag_name"].asString().unwrapOr("");
+                if (tag.empty()) {
+                    FLAlertLayer::create("Update failed", "The latest release did not contain a version tag.", "OK")->show();
+                    return;
+                }
+                auto url = "https://github.com/almofadaer/Mod-test/releases/download/" + tag +
+                    "/almofadaer.mod-test-" + tag + ".geode";
+                m_packageTask.spawn(
+                    web::WebRequest().timeout(std::chrono::seconds(90)).get(url),
+                    [this, tag](web::WebResponse package) {
+                        if (!package.ok()) {
+                            FLAlertLayer::create("Download failed", fmt::format("Could not download Build.geode {} (HTTP {}).", tag, package.code()), "OK")->show();
+                            return;
+                        }
+                        auto target = Mod::get()->getPackagePath();
+                        auto saved = package.into(target);
+                        if (saved.isErr()) {
+                            FLAlertLayer::create("Install failed", fmt::format("The new package could not be saved: {}", saved.unwrapErr()), "OK")->show();
+                            return;
+                        }
+                        FLAlertLayer::create(
+                            "Update downloaded",
+                            fmt::format("Build.geode {} was downloaded and placed over the installed package. Restart Geometry Dash to load the update.", tag),
+                            "OK"
+                        )->show();
+                        log::info("Build.geode {} downloaded to {}", tag, target);
+                    }
+                );
+            }
+        );
     }
     void onAbout(CCObject*) {
         FLAlertLayer::create("Build.geode", "A Geometry Dash mod project workspace. Create projects, add interface elements, edit values, and preview the layout.", "OK")->show();
