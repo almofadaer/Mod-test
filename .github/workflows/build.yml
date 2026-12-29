@@ -2,54 +2,29 @@ name: Build Geode Mod
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-android:
+    name: Build Android 64-bit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
-      - name: Install Geode CLI
-        run: |
-          mkdir -p "$HOME/.local/bin"
-          curl -sSL "https://api.github.com/repos/geode-sdk/cli/releases/latest" -o /tmp/release.json
-          ASSET_URL=$(grep -oE 'https://[^"]+/releases/download/[^"]+/geode-cli-[^"]*-linux\.zip' /tmp/release.json | head -n 1)
-          if [ -z "$ASSET_URL" ]; then
-            ASSET_URL=$(grep -oE 'https://[^"]+/releases/download/[^"]+/geode-cli-[^"]*-linux-x86_64\.zip' /tmp/release.json | head -n 1)
-          fi
-          echo "Baixando: $ASSET_URL"
-          curl -fSL "$ASSET_URL" -o /tmp/geode-cli.zip
-          unzip -q /tmp/geode-cli.zip -d "$HOME/.local/bin"
-          chmod +x "$HOME/.local/bin/geode"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/geode" --version
-
-      - name: Setup Geode Profile and SDK
-        run: |
-          mkdir -p "$HOME/geode-sdk"
-          echo "HOME=$HOME"
-          ls -la "$HOME/.local/share" 2>/dev/null || true
-          ls -la "$HOME/.config" 2>/dev/null || true
-          geode config setup --help || true
-          printf "almofadaer\n\n\n\n\n" | geode config setup || true
-          geode config set current-profile "almofadaer" || true
-          geode config set default-developer "almofadaer" || true
-          geode config set sdk-path "$HOME/geode-sdk" || true
-          geode config list || true
-          geode sdk install --force "$HOME/geode-sdk"
-          geode sdk set-load-path || true
-
-      - name: Build for Android
-        run: geode build --platform android64
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
+      - name: Build Geode mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
         with:
-          name: mod-android64
-          path: |
-            build/**/*.geode
-            build/*.geode
-            
+          target: Android64
+
+      - name: Upload .geode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mod-Test-Android64
+          path: ${{ steps.build.outputs.build-output }}
+          if-no-files-found: error
