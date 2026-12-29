@@ -13,8 +13,40 @@ class BuildGeodeWorkspace : public CCLayerColor {
 
     CCLayerColor* m_progressPanel = nullptr;
     CCLabelBMFont* m_progressLabel = nullptr;
+    CCLabelBMFont* m_progressVersion = nullptr;
+    CCLabelBMFont* m_progressBytes = nullptr;
+    CCLabelBMFont* m_progressPercent = nullptr;
     CCLayerColor* m_progressFill = nullptr;
     float m_progressWidth = 0.f;
+
+    static std::string formatBytes(std::size_t bytes) {
+        static char const* units[] = {"B", "KB", "MB", "GB"};
+        double value = static_cast<double>(bytes);
+        std::size_t unit = 0;
+        while (value >= 1024.0 && unit < 3) {
+            value /= 1024.0;
+            ++unit;
+        }
+        if (unit == 0) return fmt::format("{} B", bytes);
+        return fmt::format("{:.1f} {}", value, units[unit]);
+    }
+
+    void setDownloadProgress(std::string const& version, std::size_t received, std::size_t total) {
+        if (!m_progressPanel) return;
+        float ratio = total > 0 ? std::clamp(
+            static_cast<float>(received) / static_cast<float>(total), 0.f, 1.f
+        ) : 0.f;
+        m_progressLabel->setString("Downloading");
+        m_progressVersion->setString(version.c_str());
+        auto byteText = total > 0
+            ? fmt::format("{} / {}", formatBytes(received), formatBytes(total))
+            : fmt::format("{} / ?", formatBytes(received));
+        m_progressBytes->setString(byteText.c_str());
+        auto percentText = total > 0 ? fmt::format("{}%", static_cast<int>(ratio * 100.f)) : "--%";
+        m_progressPercent->setString(percentText.c_str());
+        m_progressFill->setContentSize({m_progressWidth * ratio, 8.f});
+        m_progressPanel->setVisible(true);
+    }
 
     void addProjectEntry(char const* name, char const* detail) {
         auto entry = CCNode::create();
@@ -137,23 +169,41 @@ public:
         closeMenu->setPosition({panelWidth - 54.f, panelHeight - 34.f});
         panel->addChild(closeMenu);
 
-        auto progressPanelWidth = panelWidth * 0.72f;
+        auto progressPanelWidth = panelWidth * 0.78f;
         m_progressPanel = CCLayerColor::create(
             {18, 23, 36, 250},
             progressPanelWidth,
-            92.f
+            104.f
         );
         m_progressPanel->setPosition({
             (winSize.width - progressPanelWidth) / 2,
-            (winSize.height - 92.f) / 2
+            (winSize.height - 104.f) / 2
         });
         this->addChild(m_progressPanel, 20);
 
         m_progressLabel = CCLabelBMFont::create("Preparing", "bigFont.fnt");
         m_progressLabel->setAnchorPoint({0, 0.5f});
         m_progressLabel->setScale(0.52f);
-        m_progressLabel->setPosition({20.f, 64.f});
+        m_progressLabel->setPosition({20.f, 82.f});
         m_progressPanel->addChild(m_progressLabel);
+
+        m_progressVersion = CCLabelBMFont::create("v0.2.5", "goldFont.fnt");
+        m_progressVersion->setAnchorPoint({0, 0.5f});
+        m_progressVersion->setScale(0.34f);
+        m_progressVersion->setPosition({20.f, 57.f});
+        m_progressPanel->addChild(m_progressVersion);
+
+        m_progressBytes = CCLabelBMFont::create("0 B / ?", "goldFont.fnt");
+        m_progressBytes->setAnchorPoint({0, 0.5f});
+        m_progressBytes->setScale(0.34f);
+        m_progressBytes->setPosition({105.f, 57.f});
+        m_progressPanel->addChild(m_progressBytes);
+
+        m_progressPercent = CCLabelBMFont::create("0%", "goldFont.fnt");
+        m_progressPercent->setAnchorPoint({1, 0.5f});
+        m_progressPercent->setScale(0.34f);
+        m_progressPercent->setPosition({progressPanelWidth - 20.f, 57.f});
+        m_progressPanel->addChild(m_progressPercent);
 
         auto progressTrack = CCLayerColor::create(
             {65, 72, 88, 255},
@@ -205,6 +255,9 @@ public:
                 return;
             }
 
+            auto versionValue = parsed.unwrap()["tag_name"].asString();
+            std::string releaseVersion = versionValue ? versionValue.unwrap() : "Latest";
+
             auto assets = parsed.unwrap()["assets"].asArray();
             if (!assets) {
                 showUpdateError("Update Failed", "The latest GitHub release has no downloadable assets.");
@@ -229,9 +282,17 @@ public:
                 return;
             }
 
-            setUpdateProgress("Downloading", 0.62f);
+            Ref<BuildGeodeWorkspace> self(this);
+            setDownloadProgress(releaseVersion, 0, 0);
             auto download = WebRequest()
                 .userAgent("Build.geode-Updater")
+                .onProgress([self, releaseVersion](WebProgress const& progress) {
+                    auto received = progress.downloaded();
+                    auto total = progress.downloadTotal();
+                    geode::queueInMainThread([self, releaseVersion, received, total] {
+                        if (self) self->setDownloadProgress(releaseVersion, received, total);
+                    });
+                })
                 .get(downloadURL);
 
             m_updateTask.spawn(std::move(download), [this](WebResponse package) {

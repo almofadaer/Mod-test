@@ -34,7 +34,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(jq -r '.version' mod.json)"
-          BUILD_FILE="${{ steps.build.outputs.build-output }}"
+          BUILD_DIR="${{ steps.build.outputs.build-output }}"
+          BUILD_FILE="$(find "$BUILD_DIR" -type f -name '*.geode' -print -quit)"
+          if [ -z "$BUILD_FILE" ]; then
+            echo "No .geode package found in $BUILD_DIR"
+            exit 1
+          fi
           gh release create "$VERSION" "$BUILD_FILE" \
             --title "Build.geode $VERSION" \
             --notes "Automated Android64 build of Build.geode." \
