@@ -429,7 +429,7 @@ public:
                 auto url = "https://github.com/almofadaer/Mod-test/releases/download/" + tag +
                     "/almofadaer.mod-test-" + tag + ".geode";
                 m_packageTask.spawn(
-                    web::WebRequest().timeout(std::chrono::seconds(90)).get(url),
+                    web::WebRequest().get(url),
                     [this, tag](web::WebResponse package) {
                         if (!package.ok()) {
                             FLAlertLayer::create("Download failed", fmt::format("Could not download Build.geode {} (HTTP {}).", tag, package.code()), "OK")->show();

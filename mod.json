@@ -9,7 +9,7 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.1",
+  "version": "v0.6.2",
   "developer": "almofadaer",
-  "description": "Build.geode with a working scrollable project list and in-game latest release download."
+  "description": "Build.geode with improved project scrolling and latest release download."
 }
