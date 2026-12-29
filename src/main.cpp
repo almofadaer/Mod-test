@@ -7,7 +7,7 @@
 
 using namespace geode::prelude;
 
-class BuildGeodeWorkspace : public CCLayerColor {
+class BuildGeodeWorkspace : public CCLayer {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
     std::vector<std::string> m_projects;
@@ -64,21 +64,27 @@ class BuildGeodeWorkspace : public CCLayerColor {
     }
 
     void addProjectEntry(char const* name, char const* detail) {
-        auto rowWidth = m_projectList->getScaledContentWidth() - 12.f;
-        constexpr float rowHeight = 42.f;
+        auto rowWidth = m_projectList->getContentSize().width - 12.f;
+        constexpr float rowHeight = 54.f;
         auto entry = CCNode::create();
         entry->setContentSize({rowWidth, rowHeight});
 
+        auto rowBackground = CCLayerColor::create({12, 48, 98, 255}, rowWidth, rowHeight - 4.f);
+        rowBackground->setPosition({0.f, 2.f});
+        entry->addChild(rowBackground);
+
         auto title = CCLabelBMFont::create(name, "bigFont.fnt");
         title->setAnchorPoint({0, 0.5f});
-        title->setPosition({8.f, 27.f});
-        title->setScale(0.38f);
+        title->setPosition({12.f, 34.f});
+        title->setScale(0.52f);
+        title->setColor({255, 255, 255});
         entry->addChild(title);
 
         auto subtitle = CCLabelBMFont::create(detail, "goldFont.fnt");
         subtitle->setAnchorPoint({0, 0.5f});
-        subtitle->setPosition({8.f, 10.f});
-        subtitle->setScale(0.26f);
+        subtitle->setPosition({12.f, 13.f});
+        subtitle->setScale(0.30f);
+        subtitle->setColor({210, 230, 255});
         entry->addChild(subtitle);
 
         auto editSprite = ButtonSprite::create("Edit");
@@ -114,7 +120,7 @@ class BuildGeodeWorkspace : public CCLayerColor {
         m_projectEditor->setZOrder(80);
         this->addChild(m_projectEditor);
 
-        auto panel = CCLayerColor::create({28, 34, 49, 255}, panelWidth, panelHeight);
+        auto panel = CCLayerColor::create({18, 66, 126, 255}, panelWidth, panelHeight);
         panel->setPosition({(winSize.width - panelWidth) / 2.f, (winSize.height - panelHeight) / 2.f});
         m_projectEditor->addChild(panel);
 
@@ -371,9 +377,15 @@ public:
 
     bool init() {
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        if (!CCLayerColor::initWithColor({0, 0, 0, 185})) {
+        if (!CCLayer::init()) {
             return false;
         }
+
+        // Dedicated full-screen workspace layer with a clear blue background.
+        auto background = CCLayerColor::create({35, 112, 205, 255});
+        background->setContentSize(winSize);
+        background->setPosition({0.f, 0.f});
+        this->addChild(background, -10);
 
         auto panelWidth = winSize.width * 0.86f;
         auto panelHeight = winSize.height * 0.78f;
@@ -420,8 +432,9 @@ public:
             geode::Mod::get()->setSavedValue("projects", m_projects);
             geode::Mod::get()->saveData();
         }
+        m_projectCount = 0;
         m_projectList->m_contentLayer->setContentSize({
-            m_projectList->getScaledContentWidth() - 12.f, 42.f
+            m_projectList->getContentSize().width - 12.f, 54.f
         });
         for (auto const& project : m_projects) {
             addProjectEntry(project.c_str(), project == "Mod Test" ? "GitHub repository: almofadaer/Mod-test" : "Local project");
