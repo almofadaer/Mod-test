@@ -15,6 +15,10 @@ class BuildGeodeWorkspace : public CCLayerColor {
     CCLayerColor* m_editorCanvas = nullptr;
     unsigned int m_editorElementCount = 0;
     std::string m_openProject;
+    std::vector<std::string> m_editorElements;
+    int m_selectedElement = -1;
+    CCLabelBMFont* m_inspectorLabel = nullptr;
+    CCLabelBMFont* m_layersLabel = nullptr;
     CCLayerColor* m_newProjectDialog = nullptr;
     CCLayerColor* m_workspacePanel = nullptr;
     geode::TextInput* m_projectNameInput = nullptr;
@@ -136,10 +140,70 @@ class BuildGeodeWorkspace : public CCLayerColor {
         canvasTitle->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 24.f});
         m_editorCanvas->addChild(canvasTitle);
 
-        auto hint = CCLabelBMFont::create("Choose an element to add to this project", "goldFont.fnt");
+        auto hint = CCLabelBMFont::create("Add an element using the tools below", "goldFont.fnt");
         hint->setScale(0.32f);
         hint->setPosition({(panelWidth - 44.f) / 2.f, canvasHeight - 49.f});
         m_editorCanvas->addChild(hint);
+
+        m_editorElements = geode::Mod::get()->getSavedValue<std::vector<std::string>>(
+            "elements_" + projectName, std::vector<std::string>{}
+        );
+        m_selectedElement = -1;
+
+        auto makeTool = [&](char const* text, SEL_MenuHandler handler) {
+            auto sprite = ButtonSprite::create(text);
+            sprite->setScale(0.42f);
+            return CCMenuItemSpriteExtra::create(sprite, this, handler);
+        };
+        auto toolsMenu = CCMenu::create();
+        toolsMenu->addChild(makeTool("+ Button", menu_selector(BuildGeodeWorkspace::onAddButtonElement)));
+        toolsMenu->addChild(makeTool("+ Text", menu_selector(BuildGeodeWorkspace::onAddTextElement)));
+        toolsMenu->addChild(makeTool("+ Popup", menu_selector(BuildGeodeWorkspace::onAddPopupElement)));
+        toolsMenu->alignItemsHorizontallyWithPadding(8.f);
+        toolsMenu->setPosition({panelWidth * 0.34f, 30.f});
+        panel->addChild(toolsMenu);
+
+        m_inspectorLabel = CCLabelBMFont::create("INSPECTOR\\nSelect a layer to inspect it", "goldFont.fnt");
+        m_inspectorLabel->setAnchorPoint({0, 1});
+        m_inspectorLabel->setScale(0.30f);
+        m_inspectorLabel->setPosition({panelWidth - 126.f, canvasHeight + 42.f});
+        panel->addChild(m_inspectorLabel);
+
+        m_layersLabel = CCLabelBMFont::create("LAYERS", "goldFont.fnt");
+        m_layersLabel->setAnchorPoint({0, 1});
+        m_layersLabel->setScale(0.30f);
+        m_layersLabel->setPosition({panelWidth - 126.f, canvasHeight - 18.f});
+        panel->addChild(m_layersLabel);
+
+        auto toggleSprite = ButtonSprite::create("Hide");
+        toggleSprite->setScale(0.40f);
+        auto toggleButton = CCMenuItemSpriteExtra::create(
+            toggleSprite, this, menu_selector(BuildGeodeWorkspace::onToggleSelectedElement)
+        );
+        auto deleteSprite = ButtonSprite::create("Delete");
+        deleteSprite->setScale(0.40f);
+        auto deleteButton = CCMenuItemSpriteExtra::create(
+            deleteSprite, this, menu_selector(BuildGeodeWorkspace::onDeleteSelectedElement)
+        );
+        auto inspectorMenu = CCMenu::create();
+        inspectorMenu->addChild(toggleButton);
+        inspectorMenu->addChild(deleteButton);
+        inspectorMenu->alignItemsHorizontallyWithPadding(6.f);
+        inspectorMenu->setPosition({panelWidth - 78.f, 30.f});
+        panel->addChild(inspectorMenu);
+
+        for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
+            auto const& element = m_editorElements[i];
+            auto item = CCLabelBMFont::create(element.c_str(), "goldFont.fnt");
+            item->setScale(0.38f);
+            item->setPosition({
+                m_editorCanvas->getContentSize().width / 2.f,
+                m_editorCanvas->getContentSize().height - 92.f - 30.f * static_cast<float>(i)
+            });
+            item->setTag(static_cast<int>(i));
+            m_editorCanvas->addChild(item);
+        }
+        refreshEditorPanels();
 
         auto closeSprite = ButtonSprite::create("Back to Projects");
         closeSprite->setScale(0.55f);
@@ -151,7 +215,92 @@ class BuildGeodeWorkspace : public CCLayerColor {
         panel->addChild(closeMenu);
 
         m_openProject = projectName;
-        m_editorElementCount = 0;
+        m_editorElementCount = static_cast<unsigned int>(m_editorElements.size());
+    }
+
+
+    std::string elementStorageKey() const {
+        return "elements_" + m_openProject;
+    }
+
+    void saveEditorElements() {
+        if (m_openProject.empty()) return;
+        geode::Mod::get()->setSavedValue(elementStorageKey(), m_editorElements);
+        geode::Mod::get()->saveData();
+    }
+
+    void refreshEditorPanels() {
+        if (m_layersLabel) {
+            std::string layers = "LAYERS";
+            for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
+                layers += "\\n" + std::to_string(i + 1) + ". " + m_editorElements[i];
+            }
+            m_layersLabel->setString(layers.c_str());
+        }
+        if (m_inspectorLabel) {
+            std::string info = m_selectedElement >= 0 &&
+                static_cast<std::size_t>(m_selectedElement) < m_editorElements.size()
+                ? "SELECTED: " + m_editorElements[m_selectedElement] + "\\nVisible: Yes"
+                : "INSPECTOR\\nSelect a layer to inspect it";
+            m_inspectorLabel->setString(info.c_str());
+        }
+    }
+
+    void addEditorElement(std::string const& type) {
+        if (!m_editorCanvas) return;
+        m_editorElements.push_back(type);
+        auto index = static_cast<int>(m_editorElements.size() - 1);
+        auto labelText = type == "Button" ? "[ Button ]" :
+            type == "Text" ? "Text Element" : "Popup Preview";
+        auto item = CCLabelBMFont::create(labelText, "goldFont.fnt");
+        item->setScale(0.42f);
+        item->setPosition({
+            m_editorCanvas->getContentSize().width / 2.f,
+            m_editorCanvas->getContentSize().height - 92.f - 30.f * index
+        });
+        item->setTag(index);
+        m_editorCanvas->addChild(item);
+        m_selectedElement = index;
+        saveEditorElements();
+        refreshEditorPanels();
+    }
+
+    void onAddButtonElement(CCObject*) { addEditorElement("Button"); }
+    void onAddTextElement(CCObject*) { addEditorElement("Text"); }
+    void onAddPopupElement(CCObject*) { addEditorElement("Popup"); }
+
+    void onToggleSelectedElement(CCObject*) {
+        if (m_selectedElement < 0 ||
+            static_cast<std::size_t>(m_selectedElement) >= m_editorElements.size()) return;
+        m_editorElements[m_selectedElement] += " (hidden)";
+        saveEditorElements();
+        refreshEditorPanels();
+        FLAlertLayer::create("Visibility Updated", "The selected layer is marked hidden in the project data.", "OK")->show();
+    }
+
+    void onDeleteSelectedElement(CCObject*) {
+        if (m_selectedElement < 0 ||
+            static_cast<std::size_t>(m_selectedElement) >= m_editorElements.size()) return;
+        m_editorElements.erase(m_editorElements.begin() + m_selectedElement);
+        m_selectedElement = -1;
+        saveEditorElements();
+        if (m_editorCanvas) {
+            auto children = m_editorCanvas->getChildren();
+            if (children) {
+                auto copy = CCArray::create();
+                CCObject* obj;
+                CCARRAY_FOREACH(children, obj) {
+                    auto node = typeinfo_cast<CCNode*>(obj);
+                    if (node && node->getTag() >= 0) copy->addObject(node);
+                }
+                CCObject* item;
+                CCARRAY_FOREACH(copy, item) {
+                    auto node = typeinfo_cast<CCNode*>(item);
+                    if (node) node->removeFromParentAndCleanup(true);
+                }
+            }
+        }
+        refreshEditorPanels();
     }
 
     void onEditProject(CCObject* sender) {
@@ -165,6 +314,8 @@ class BuildGeodeWorkspace : public CCLayerColor {
             m_projectEditor->removeFromParentAndCleanup(true);
             m_projectEditor = nullptr;
             m_editorCanvas = nullptr;
+            m_inspectorLabel = nullptr;
+            m_layersLabel = nullptr;
         }
         m_openProject.clear();
     }
