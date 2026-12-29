@@ -559,34 +559,52 @@ public:
         showEditor();
     }
     void onInstall(CCObject*) {
-        FLAlertLayer::create("Install Latest", "Checking the latest Build.geode release...", "OK")->show();
+        FLAlertLayer::create("Install Latest", "Checking the latest Build.geode version...", "OK")->show();
+
+        // Avoid the GitHub Releases API: unauthenticated API requests can return
+        // HTTP 403 when the shared rate limit is exhausted. A tiny raw text file
+        // in this repository provides the latest release tag without API calls.
+        constexpr auto versionURL =
+            "https://raw.githubusercontent.com/almofadaer/Mod-test/main/latest-version.txt";
         m_releaseTask.spawn(
-            web::WebRequest().header("Accept", "application/vnd.github+json")
-                .get("https://api.github.com/repos/almofadaer/Mod-test/releases/latest"),
+            web::WebRequest()
+                .userAgent("Build.geode/0.6.6")
+                .header("Accept", "text/plain")
+                .get(versionURL),
             [this](web::WebResponse response) {
                 if (!response.ok()) {
-                    FLAlertLayer::create("Update check failed",
-                        fmt::format("GitHub returned HTTP {} while checking releases.", response.code()), "OK")->show();
+                    auto detail = std::string(response.errorMessage());
+                    if (detail.empty()) detail = "Check your internet connection and try again.";
+                    FLAlertLayer::create(
+                        "Update check failed",
+                        fmt::format("Could not read the latest version (HTTP {}). {}", response.code(), detail),
+                        "OK"
+                    )->show();
                     return;
                 }
 
-                auto parsed = response.json();
-                if (parsed.isErr()) {
-                    FLAlertLayer::create("Update check failed", "GitHub returned invalid release information.", "OK")->show();
+                auto versionTextResult = response.string();
+                if (versionTextResult.isErr()) {
+                    FLAlertLayer::create("Update check failed", "The version file could not be read.", "OK")->show();
                     return;
                 }
 
-                auto release = parsed.unwrap();
-                auto tag = release["tag_name"].asString().unwrapOr("");
-                if (tag.empty()) {
-                    FLAlertLayer::create("Update check failed", "The latest release has no version tag.", "OK")->show();
+                auto tag = versionTextResult.unwrap();
+                auto first = tag.find_first_not_of(" \\t\\r\\n");
+                auto last = tag.find_last_not_of(" \\t\\r\\n");
+                if (first == std::string::npos) {
+                    FLAlertLayer::create("Update check failed", "The latest version file is empty.", "OK")->show();
                     return;
                 }
+                tag = tag.substr(first, last - first + 1);
 
                 auto latestVersionResult = VersionInfo::parse(tag);
                 if (latestVersionResult.isErr()) {
-                    FLAlertLayer::create("Update check failed",
-                        fmt::format("GitHub release tag '{}' is not a valid version.", tag), "OK")->show();
+                    FLAlertLayer::create(
+                        "Update check failed",
+                        fmt::format("The latest version file contains an invalid tag: '{}'.", tag),
+                        "OK"
+                    )->show();
                     return;
                 }
 
@@ -603,40 +621,31 @@ public:
                 }
 
                 auto expectedAsset = "almofadaer.mod-test-" + tag + ".geode";
-                auto assetsResult = release["assets"].asArray();
-                if (assetsResult.isErr()) {
-                    FLAlertLayer::create("Download failed", "The GitHub release does not contain a valid assets list.", "OK")->show();
-                    return;
-                }
+                auto downloadURL =
+                    "https://github.com/almofadaer/Mod-test/releases/download/" +
+                    tag + "/" + expectedAsset;
 
-                std::string downloadURL;
-                for (auto const& asset : assetsResult.unwrap()) {
-                    auto name = asset["name"].asString().unwrapOr("");
-                    if (name == expectedAsset) {
-                        downloadURL = asset["browser_download_url"].asString().unwrapOr("");
-                        break;
-                    }
-                }
-
-                if (downloadURL.empty()) {
-                    FLAlertLayer::create(
-                        "Download failed",
-                        fmt::format("Release {} does not contain the expected file: {}", tag, expectedAsset),
-                        "OK"
-                    )->show();
-                    return;
-                }
-
-                FLAlertLayer::create("Downloading update",
-                    fmt::format("Downloading Build.geode {}...", tag), "OK")->show();
+                FLAlertLayer::create(
+                    "Downloading update",
+                    fmt::format("Downloading Build.geode {}...", tag),
+                    "OK"
+                )->show();
 
                 m_packageTask.spawn(
-                    web::WebRequest().get(downloadURL),
+                    web::WebRequest()
+                        .userAgent("Build.geode/0.6.6")
+                        .header("Accept", "application/octet-stream")
+                        .get(downloadURL),
                     [this, tag, expectedAsset](web::WebResponse package) {
                         if (!package.ok()) {
-                            FLAlertLayer::create("Download failed",
-                                fmt::format("GitHub returned HTTP {} while downloading {}.", package.code(), expectedAsset),
-                                "OK")->show();
+                            auto detail = std::string(package.errorMessage());
+                            if (detail.empty()) detail = "The release asset may not be available yet.";
+                            FLAlertLayer::create(
+                                "Download failed",
+                                fmt::format("GitHub returned HTTP {} while downloading {}. {}",
+                                    package.code(), expectedAsset, detail),
+                                "OK"
+                            )->show();
                             return;
                         }
 
@@ -648,9 +657,11 @@ public:
                         auto target = Mod::get()->getPackagePath();
                         auto saved = package.into(target);
                         if (saved.isErr()) {
-                            FLAlertLayer::create("Install failed",
+                            FLAlertLayer::create(
+                                "Install failed",
                                 fmt::format("Could not save the update to the installed package path: {}", saved.unwrapErr()),
-                                "OK")->show();
+                                "OK"
+                            )->show();
                             return;
                         }
 
