@@ -136,17 +136,17 @@ class BuildGeodeApp final : public CCLayer {
         auto listCard = card(m_pageRoot, margin, bottom, leftW - margin, top - bottom, {25, 48, 75, 255});
         listCard->addChild(label("YOUR PROJECTS", 16, top - bottom - 23.f, .34f));
         auto listH = top - bottom - 54.f;
-        m_scroll = geode::ScrollLayer::create({leftW - margin - 22.f, listH});
-        m_scroll->setPosition({12.f, 12.f});
+        auto listW = leftW - margin - 22.f;
+        m_scroll = geode::ScrollLayer::create({listW, listH});
+        // Geode ScrollLayer uses a centered anchor point; position its CENTER
+        // inside the list card rather than placing the center at the card's corner.
+        m_scroll->setPosition({12.f + listW / 2.f, 12.f + listH / 2.f});
         m_scroll->setStealingTouches(true);
         m_scroll->setCancelTouchLimit(8.f);
         listCard->addChild(m_scroll);
         constexpr float rowH = 48.f;
         auto contentH = std::max(listH, rowH * static_cast<float>(m_projects.size()));
         m_scroll->m_contentLayer->setContentSize({leftW - margin - 30.f, contentH});
-        // ScrollLayer starts with a viewport-sized content layer. After expanding it,
-        // explicitly place it at the top; this is also how Geode's own ModList does it.
-        m_scroll->scrollToTop();
         for (std::size_t i = 0; i < m_projects.size(); ++i) {
             auto row = card(m_scroll->m_contentLayer, 0, contentH - rowH * static_cast<float>(i + 1),
                 leftW - margin - 34.f, 42.f, {35, 64, 94, 255});
@@ -159,6 +159,8 @@ class BuildGeodeApp final : public CCLayer {
             menu->setPosition({leftW - margin - 66.f, 21.f});
             row->addChild(menu);
         }
+        // Reposition after rows exist so GenericContentLayer updates their clipping visibility.
+        m_scroll->scrollToTop();
         float rightX = leftW + 8.f;
         float rightW = win.width - rightX - margin;
         auto actions = card(m_pageRoot, rightX, bottom, rightW, top - bottom, {25, 48, 75, 255});
