@@ -256,8 +256,8 @@ class BuildGeodeWorkspace : public CCLayer {
         auto installMenu = CCMenu::createWithItem(m_installButton);
         installMenu->setPosition({width * 0.73f, 28.f}); m_workspacePanel->addChild(installMenu);
 
-        auto export = button("Export Manager", menu_selector(BuildGeodeWorkspace::onOpenExport), 0.44f);
-        auto exportMenu = CCMenu::createWithItem(export);
+        auto exportButton = button("Export Manager", menu_selector(BuildGeodeWorkspace::onOpenExport), 0.44f);
+        auto exportMenu = CCMenu::createWithItem(exportButton);
         exportMenu->setPosition({width * 0.48f, 28.f}); m_workspacePanel->addChild(exportMenu);
     }
 
