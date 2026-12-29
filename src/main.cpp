@@ -217,6 +217,12 @@ class BuildGeodeWorkspace : public CCLayer {
         subtitle->setAnchorPoint({0, 0.5f}); subtitle->setPosition({24.f, height - 52.f});
         subtitle->setScale(0.32f); m_workspacePanel->addChild(subtitle);
 
+        // Always provide a visible way to leave the workspace.
+        auto close = button("Close", menu_selector(BuildGeodeWorkspace::onClose), 0.48f);
+        auto closeMenu = CCMenu::createWithItem(close);
+        closeMenu->setPosition({width - 48.f, height - 28.f});
+        m_workspacePanel->addChild(closeMenu);
+
         auto section = CCLabelBMFont::create("PROJECTS", "bigFont.fnt");
         section->setAnchorPoint({0, 0.5f}); section->setPosition({24.f, height - 82.f});
         section->setScale(0.36f); m_workspacePanel->addChild(section);
