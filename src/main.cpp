@@ -284,20 +284,28 @@ class BuildGeodeWorkspace : public CCLayerColor {
         m_editorElements.erase(m_editorElements.begin() + m_selectedElement);
         m_selectedElement = -1;
         saveEditorElements();
+
         if (m_editorCanvas) {
-            auto children = m_editorCanvas->getChildren();
-            if (children) {
-                auto copy = CCArray::create();
-                CCObject* obj;
-                CCARRAY_FOREACH(children, obj) {
-                    auto node = typeinfo_cast<CCNode*>(obj);
-                    if (node && node->getTag() >= 0) copy->addObject(node);
-                }
-                CCObject* item;
-                CCARRAY_FOREACH(copy, item) {
-                    auto node = typeinfo_cast<CCNode*>(item);
-                    if (node) node->removeFromParentAndCleanup(true);
-                }
+            std::vector<CCNode*> oldItems;
+            for (CCNode* node : m_editorCanvas->getChildrenExt()) {
+                if (node && node->getTag() >= 0) oldItems.push_back(node);
+            }
+            for (auto node : oldItems) {
+                node->removeFromParentAndCleanup(true);
+            }
+
+            for (std::size_t i = 0; i < m_editorElements.size(); ++i) {
+                auto const& element = m_editorElements[i];
+                auto labelText = element.starts_with("Button") ? "[ Button ]" :
+                    element.starts_with("Text") ? "Text Element" : "Popup Preview";
+                auto item = CCLabelBMFont::create(labelText, "goldFont.fnt");
+                item->setScale(0.38f);
+                item->setPosition({
+                    m_editorCanvas->getContentSize().width / 2.f,
+                    m_editorCanvas->getContentSize().height - 92.f - 30.f * static_cast<float>(i)
+                });
+                item->setTag(static_cast<int>(i));
+                m_editorCanvas->addChild(item);
             }
         }
         refreshEditorPanels();
