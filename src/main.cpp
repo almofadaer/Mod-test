@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
 
@@ -9,6 +10,9 @@ using namespace geode::prelude;
 class BuildGeodeWorkspace : public CCLayerColor {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
+    std::vector<std::string> m_projects;
+    CCLayerColor* m_newProjectDialog = nullptr;
+    geode::TextInput* m_projectNameInput = nullptr;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_updateTask;
     CCMenuItemSpriteExtra* m_installButton = nullptr;
     bool m_installing = false;
@@ -156,7 +160,11 @@ public:
         );
         panel->addChild(m_projectList);
 
-        addProjectEntry("Mod Test", "GitHub repository: almofadaer/Mod-test");
+        m_projects = geode::Mod::get()->getSavedValue<std::vector<std::string>>("projects", {"Mod Test"});
+        if (m_projects.empty()) m_projects.push_back("Mod Test");
+        for (auto const& project : m_projects) {
+            addProjectEntry(project.c_str(), project == "Mod Test" ? "GitHub repository: almofadaer/Mod-test" : "Local project");
+        }
 
         auto addSprite = ButtonSprite::create("Add New Project");
         addSprite->setScale(0.62f);
@@ -246,9 +254,70 @@ public:
     }
 
     void onAddProject(CCObject*) {
-        ++m_projectCount;
-        auto name = fmt::format("New Project {}", m_projectCount);
-        addProjectEntry(name.c_str(), "New local project");
+        if (m_newProjectDialog) {
+            m_newProjectDialog->removeFromParentAndCleanup(true);
+            m_newProjectDialog = nullptr;
+            m_projectNameInput = nullptr;
+        }
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto dialogWidth = std::min(winSize.width * 0.78f, 360.f);
+        m_newProjectDialog = CCLayerColor::create({16, 21, 34, 250}, dialogWidth, 142.f);
+        m_newProjectDialog->setPosition({(winSize.width - dialogWidth) / 2.f, (winSize.height - 142.f) / 2.f});
+        m_newProjectDialog->setZOrder(50);
+        this->addChild(m_newProjectDialog);
+        auto heading = CCLabelBMFont::create("CREATE PROJECT", "bigFont.fnt");
+        heading->setScale(0.55f);
+        heading->setPosition({dialogWidth / 2.f, 116.f});
+        m_newProjectDialog->addChild(heading);
+        m_projectNameInput = geode::TextInput::create(dialogWidth - 36.f, "Project name");
+        m_projectNameInput->setPosition({dialogWidth / 2.f, 76.f});
+        m_projectNameInput->setMaxCharCount(32);
+        m_projectNameInput->setCommonFilter(geode::CommonFilter::Name);
+        m_newProjectDialog->addChild(m_projectNameInput);
+        auto createSprite = ButtonSprite::create("Create");
+        createSprite->setScale(0.65f);
+        auto createButton = CCMenuItemSpriteExtra::create(createSprite, this, menu_selector(BuildGeodeWorkspace::onConfirmCreateProject));
+        auto cancelSprite = ButtonSprite::create("Cancel");
+        cancelSprite->setScale(0.65f);
+        auto cancelButton = CCMenuItemSpriteExtra::create(cancelSprite, this, menu_selector(BuildGeodeWorkspace::onCancelCreateProject));
+        auto actions = CCMenu::create();
+        actions->addChild(createButton);
+        actions->addChild(cancelButton);
+        actions->alignItemsHorizontallyWithPadding(18.f);
+        actions->setPosition({dialogWidth / 2.f, 27.f});
+        m_newProjectDialog->addChild(actions);
+        m_projectNameInput->focus();
+    }
+
+    void onConfirmCreateProject(CCObject*) {
+        if (!m_projectNameInput) return;
+        auto name = m_projectNameInput->getString();
+        if (name.empty()) {
+            FLAlertLayer::create("Project Name Required", "Enter a name before creating the project.", "OK")->show();
+            return;
+        }
+        for (auto const& existing : m_projects) {
+            if (existing == name) {
+                FLAlertLayer::create("Project Exists", "A project with this name already exists.", "OK")->show();
+                return;
+            }
+        }
+        m_projects.push_back(name);
+        geode::Mod::get()->setSavedValue("projects", m_projects);
+        auto saved = geode::Mod::get()->saveData();
+        addProjectEntry(name.c_str(), "Local project");
+        onCancelCreateProject(nullptr);
+        if (!saved) {
+            FLAlertLayer::create("Save Warning", "The project was created in this session, but Geode could not confirm saving it to disk.", "OK")->show();
+        }
+    }
+
+    void onCancelCreateProject(CCObject*) {
+        if (m_newProjectDialog) {
+            m_newProjectDialog->removeFromParentAndCleanup(true);
+            m_newProjectDialog = nullptr;
+            m_projectNameInput = nullptr;
+        }
     }
 
     void onInstallLatest(CCObject*) {
