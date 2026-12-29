@@ -10,6 +10,7 @@ using namespace geode::prelude;
 class BuildGeodeWorkspace : public CCLayer {
     geode::ScrollLayer* m_projectList = nullptr;
     unsigned int m_projectCount = 0;
+    float m_projectRowWidth = 0.f;
     std::vector<std::string> m_projects;
     CCLayerColor* m_projectEditor = nullptr;
     CCLayerColor* m_editorCanvas = nullptr;
@@ -64,7 +65,7 @@ class BuildGeodeWorkspace : public CCLayer {
     }
 
     void addProjectEntry(char const* name, char const* detail) {
-        auto rowWidth = m_projectList->getContentSize().width - 12.f;
+        auto rowWidth = m_projectRowWidth;
         constexpr float rowHeight = 54.f;
         auto entry = CCNode::create();
         entry->setContentSize({rowWidth, rowHeight});
@@ -76,7 +77,10 @@ class BuildGeodeWorkspace : public CCLayer {
         auto title = CCLabelBMFont::create(name, "bigFont.fnt");
         title->setAnchorPoint({0, 0.5f});
         title->setPosition({12.f, 34.f});
-        title->setScale(0.52f);
+        auto titleWidth = title->getContentSize().width;
+        auto titleMaxWidth = std::max(40.f, rowWidth - 112.f);
+        auto titleScale = titleWidth > 0.f ? std::min(0.52f, titleMaxWidth / titleWidth) : 0.52f;
+        title->setScale(titleScale);
         title->setColor({255, 255, 255});
         entry->addChild(title);
 
@@ -389,7 +393,7 @@ public:
 
         auto panelWidth = winSize.width * 0.86f;
         auto panelHeight = winSize.height * 0.78f;
-        auto panel = CCLayerColor::create({28, 34, 49, 255}, panelWidth, panelHeight);
+        auto panel = CCLayerColor::create({18, 66, 126, 255}, panelWidth, panelHeight);
         panel->setPosition({
             (winSize.width - panelWidth) / 2,
             (winSize.height - panelHeight) / 2
@@ -417,10 +421,12 @@ public:
 
         auto scrollHeight = panelHeight - 170.f;
         if (scrollHeight < 90.f) scrollHeight = 90.f;
+        auto projectListWidth = panelWidth - 60.f;
         m_projectList = geode::ScrollLayer::create({
-            panelWidth - 60.f,
+            projectListWidth,
             scrollHeight
         });
+        m_projectRowWidth = projectListWidth - 12.f;
         m_projectList->setPosition({30.f, 64.f});
         panel->addChild(m_projectList);
 
@@ -434,7 +440,7 @@ public:
         }
         m_projectCount = 0;
         m_projectList->m_contentLayer->setContentSize({
-            m_projectList->getContentSize().width - 12.f, 54.f
+            m_projectRowWidth, 54.f
         });
         for (auto const& project : m_projects) {
             addProjectEntry(project.c_str(), project == "Mod Test" ? "GitHub repository: almofadaer/Mod-test" : "Local project");
