@@ -82,7 +82,11 @@ class BuildGeodeWorkspace : public CCLayerColor {
     }
 
     void setInstallButtonText(char const* text) {
-        if (m_installButton) m_installButton->setNormalImage(ButtonSprite::create(text));
+        if (m_installButton) {
+            auto sprite = ButtonSprite::create(text);
+            sprite->setScale(0.62f);
+            m_installButton->setNormalImage(sprite);
+        }
     }
 
     void finishInstallOperation() {
@@ -154,32 +158,35 @@ public:
 
         addProjectEntry("Mod Test", "GitHub repository: almofadaer/Mod-test");
 
+        auto addSprite = ButtonSprite::create("Add New Project");
+        addSprite->setScale(0.62f);
         auto addButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Add New Project"),
+            addSprite,
             this,
             menu_selector(BuildGeodeWorkspace::onAddProject)
         );
-        addButton->setScale(0.62f);
         auto addMenu = CCMenu::createWithItem(addButton);
         addMenu->setPosition({panelWidth * 0.25f, 30.f});
         panel->addChild(addMenu);
 
+        auto installSprite = ButtonSprite::create("Install Latest Build");
+        installSprite->setScale(0.62f);
         m_installButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Install Latest Build"),
+            installSprite,
             this,
             menu_selector(BuildGeodeWorkspace::onInstallLatest)
         );
-        m_installButton->setScale(0.62f);
         auto installMenu = CCMenu::createWithItem(m_installButton);
         installMenu->setPosition({panelWidth * 0.75f, 30.f});
         panel->addChild(installMenu);
 
+        auto closeSprite = ButtonSprite::create("Close");
+        closeSprite->setScale(0.62f);
         auto closeButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Close"),
+            closeSprite,
             this,
             menu_selector(BuildGeodeWorkspace::onClose)
         );
-        closeButton->setScale(0.62f);
         auto closeMenu = CCMenu::createWithItem(closeButton);
         closeMenu->setPosition({panelWidth - 54.f, panelHeight - 34.f});
         panel->addChild(closeMenu);
@@ -374,14 +381,15 @@ class $modify(BuildGeodeMenuLayer, MenuLayer) {
             return true;
         }
 
+        auto buildSprite = ButtonSprite::create("Build");
+        buildSprite->setScale(0.68f);
         auto button = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Build"),
+            buildSprite,
             this,
             menu_selector(BuildGeodeMenuLayer::onBuildGeode)
         );
 
         button->setID("build-geode-button"_spr);
-        button->setScale(0.68f);
         menu->addChild(button);
         menu->updateLayout();
         return true;
