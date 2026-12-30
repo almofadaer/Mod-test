@@ -1,4 +1,5 @@
 #include <Geode/Geode.hpp>
+#include <alphalaneous.alphas-ui-pack/include/API.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/Scrollbar.hpp>
@@ -52,15 +53,14 @@ class BuildGeodeApp final : public CCLayer {
     geode::TextInput* m_valueInput = nullptr;
     bool m_editingName = false;
     CCLayer* m_dialog = nullptr;
-    CCLayerColor* m_visualCanvas = nullptr;
+    alpha::ui::AdvancedScrollLayer* m_visualCanvas = nullptr;
+    alpha::ui::ScrollContent* m_visualContent = nullptr;
     std::vector<std::string> m_visualBlocks;
     std::vector<CCLayerColor*> m_visualBlockNodes;
     CCLayerColor* m_visualDragNode = nullptr;
     CCPoint m_visualDragOffset = CCPointZero;
     geode::TextInput* m_visualInput = nullptr;
     int m_visualEditingIndex = -1;
-    bool m_visualPanning = false;
-    CCPoint m_visualLastTouch = CCPointZero;
     float m_visualZoom = 1.f;
     int m_fieldTargetIndex = -1;
     bool m_fieldBoolean = false;
@@ -1081,23 +1081,24 @@ public:
     }
 
     void refreshVisualCode() {
-        if (!m_visualCanvas) return;
-        m_visualCanvas->removeAllChildrenWithCleanup(true);
+        if (!m_visualCanvas || !m_visualContent) return;
+        m_visualContent->removeAllChildrenWithCleanup(true);
         m_visualBlockNodes.clear();
-        auto size = m_visualCanvas->getContentSize();
+        auto size = m_visualContent->getContentSize();
         float y = size.height - 34.f;
         float width = std::max(130.f, size.width - 24.f);
         for (std::size_t i = 0; i < m_visualBlocks.size(); ++i) {
             auto block = createVisualBlock(m_visualBlocks[i], static_cast<int>(i), width);
             block->setPosition({12.f, y - 21.f});
-            m_visualCanvas->addChild(block);
+            m_visualContent->addChild(block);
             m_visualBlockNodes.push_back(block);
             y -= 48.f;
         }
         if (m_visualBlocks.empty()) {
             auto hint = label("Drag blocks here and snap them together", 12.f, size.height - 30.f, .27f);
-            m_visualCanvas->addChild(hint);
+            m_visualContent->addChild(hint);
         }
+        m_visualCanvas->forceCull();
     }
 
     void saveVisualCode() {
@@ -1151,16 +1152,26 @@ public:
         eventMenu->setPosition({events->getContentSize().width / 2.f, events->getContentSize().height * .48f});
         events->addChild(eventMenu);
 
-        m_visualCanvas = card(panel, workspaceX, 10.f, workspaceW, win.height - 170.f, {12, 25, 41, 255});
-        m_visualZoom = 1.f;
-        m_visualCanvas->setScale(m_visualZoom);
-        // Use guaranteed text buttons: the previous guessed frame names produced
-        // missing-texture sprites on some Geometry Dash atlases.
+        auto workspaceH = win.height - 170.f;
+        m_visualCanvas = alpha::ui::AdvancedScrollLayer::create({workspaceW, workspaceH});
+        m_visualCanvas->setPosition({workspaceX, 10.f});
+        m_visualCanvas->setAnchorPoint({0.f, 0.f});
+        m_visualCanvas->setVerticalScroll(true);
+        m_visualCanvas->setHorizontalScroll(true);
+        m_visualCanvas->setDraggingEnabled(true);
+        m_visualCanvas->allowZoom(true);
+        m_visualCanvas->setMinZoom(.5f);
+        m_visualCanvas->setMaxZoom(2.5f);
+        m_visualCanvas->setZoom(1.f);
+        m_visualCanvas->setInnerContentSize({workspaceW * 2.5f, workspaceH * 2.5f});
+        panel->addChild(m_visualCanvas);
+        m_visualContent = m_visualCanvas->getContentLayer();
+        // Keep zoom controls outside the clipped/scrollable workspace.
         auto zoomMenu = CCMenu::create();
         zoomMenu->addChild(makeButton("Zoom +", menu_selector(BuildGeodeApp::onVisualZoomIn), 0, .30f));
         zoomMenu->addChild(makeButton("Zoom -", menu_selector(BuildGeodeApp::onVisualZoomOut), 0, .30f));
         zoomMenu->alignItemsHorizontallyWithPadding(6.f);
-        zoomMenu->setPosition({m_visualCanvas->getContentSize().width - 55.f, m_visualCanvas->getContentSize().height - 18.f});
+        zoomMenu->setPosition({workspaceX + workspaceW - 55.f, panel->getContentSize().height - 28.f});
         panel->addChild(zoomMenu, 5);
         m_visualBlocks.clear();
         std::istringstream existing(m_script);
@@ -1325,13 +1336,13 @@ public:
     void onVisualZoomIn(CCObject*) {
         if (!m_visualCanvas) return;
         m_visualZoom = std::min(2.5f, m_visualZoom + .15f);
-        m_visualCanvas->setScale(m_visualZoom);
+        m_visualCanvas->setZoom(m_visualZoom);
     }
 
     void onVisualZoomOut(CCObject*) {
         if (!m_visualCanvas) return;
         m_visualZoom = std::max(.5f, m_visualZoom - .15f);
-        m_visualCanvas->setScale(m_visualZoom);
+        m_visualCanvas->setZoom(m_visualZoom);
     }
 
     void onEditVisualBlock(CCObject*) {
@@ -1403,8 +1414,8 @@ public:
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-        if (m_page != Page::VisualCode || !m_visualCanvas) return false;
-        auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
+        if (m_page != Page::VisualCode || !m_visualCanvas || !m_visualContent) return false;
+        auto point = m_visualContent->convertToNodeSpace(touch->getLocation());
         for (auto* block : m_visualBlockNodes) {
             if (block && CCRectMake(block->getPositionX(), block->getPositionY(), block->getContentSize().width, block->getContentSize().height).containsPoint(point)) {
                 m_visualDragNode = block;
@@ -1412,24 +1423,15 @@ public:
                 return true;
             }
         }
-        // Empty workspace space is pannable too; the user is not limited to
-        // dragging individual blocks to navigate the visual canvas.
-        m_visualPanning = true;
-        m_visualLastTouch = touch->getLocation();
-        return true;
+        // Let Alpha's AdvancedScrollLayer handle gestures that begin on empty
+        // workspace space (including horizontal/vertical panning and inertia).
+        return false;
     }
 
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
-        if (m_visualPanning && m_visualCanvas) {
-            auto now = touch->getLocation();
-            auto delta = now - m_visualLastTouch;
-            m_visualLastTouch = now;
-            m_visualCanvas->setPosition(m_visualCanvas->getPosition() + delta);
-            return;
-        }
-        if (!m_visualDragNode || !m_visualCanvas) return;
-        auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
-        auto size = m_visualCanvas->getContentSize();
+        if (!m_visualDragNode || !m_visualContent) return;
+        auto point = m_visualContent->convertToNodeSpace(touch->getLocation());
+        auto size = m_visualContent->getContentSize();
         auto width = m_visualDragNode->getContentSize().width;
         auto x = std::max(0.f, std::min(size.width - width, point.x + m_visualDragOffset.x));
         auto y = std::max(21.f, std::min(size.height - 21.f, point.y + m_visualDragOffset.y));
@@ -1437,8 +1439,7 @@ public:
     }
 
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-        if (m_visualPanning) { m_visualPanning = false; return; }
-        if (!m_visualDragNode || !m_visualCanvas) return;
+        if (!m_visualDragNode || !m_visualCanvas || !m_visualContent) return;
         std::sort(m_visualBlockNodes.begin(), m_visualBlockNodes.end(),
             [](CCLayerColor* a, CCLayerColor* b) { return a->getPositionY() > b->getPositionY(); });
         std::vector<std::string> reordered;
@@ -1447,7 +1448,7 @@ public:
             auto index = node->getTag();
             if (index >= 0 && static_cast<std::size_t>(index) < m_visualBlocks.size())
                 reordered.push_back(m_visualBlocks[index]);
-            node->setPosition({12.f, m_visualCanvas->getContentSize().height - 34.f - 48.f * static_cast<float>(i) - 21.f});
+            node->setPosition({12.f, m_visualContent->getContentSize().height - 34.f - 48.f * static_cast<float>(i) - 21.f});
             node->setTag(static_cast<int>(i));
         }
         m_visualBlocks = std::move(reordered);
@@ -1457,7 +1458,6 @@ public:
     }
 
     void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
-        m_visualPanning = false;
         m_visualDragNode = nullptr;
     }
 

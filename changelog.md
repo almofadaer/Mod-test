@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.17
+- Updated the target Geode version to 6.2.0.
+- Added Alpha's UI Pack v1.5.1 as a required API dependency.
+- Replaced the Visual Coding canvas with Alpha's AdvancedScrollLayer for clipped two-axis scrolling, inertia, and native zoom support.
+- Moved zoom controls outside the scroll viewport so they remain fixed while navigating the workspace.
+
+
 ## v0.6.16
 - Added a Boolean field block with a checkbox control.
 - Added a compact, scrollable object picker showing elements on the current screen.
