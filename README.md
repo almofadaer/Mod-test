@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dispatch.
+v0.6.33 — Rebuilt Preview to use the Visual Editor canvas coordinates and element dimensions.
 
 ## Included in this version
 
@@ -98,3 +98,10 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 
 ## v0.6.32
 - Moved Export into the always-visible bottom Editor toolbar and made the action more prominent.
+
+
+## v0.6.33
+
+- Rebuilt Preview around the same logical canvas coordinate space used by the Visual Editor.
+- Preserved each visible element's saved X/Y position and width/height, scaling the canvas uniformly to fit the Preview panel instead of laying elements out as a vertical list.
+- Kept parent-child placement relative to parent containers and sized preview controls from their saved element bounds.

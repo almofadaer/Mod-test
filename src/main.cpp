@@ -485,63 +485,79 @@ class BuildGeodeApp final : public CCLayer {
         card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
         header("PREVIEW", m_project.c_str());
 
+        // Use the same logical coordinate space as the Visual Editor canvas.
+        // The preview only scales that canvas to fit; it does not rearrange
+        // elements into a list or replace their saved dimensions.
+        float sourceW = std::max(1.f, win.width * .59f - 18.f);
+        float sourceH = std::max(1.f, win.height - 198.f);
         float viewX = win.width * .18f;
         float viewY = 62.f;
         float viewW = win.width * .64f;
         float viewH = win.height - 160.f;
         auto view = card(m_pageRoot, viewX, viewY, viewW, viewH, {12, 25, 41, 255});
-        view->addChild(label(m_project, 18, viewH - 24.f, .40f));
+        view->addChild(label(m_project, 18.f, viewH - 24.f, .40f));
 
-        // Every preview item is represented by its own CCLayer. Scroller
-        // elements use Geode's ScrollLayer as their actual preview node.
-        float rowTop = viewH - 62.f;
-        float rowGap = 54.f;
-        float itemW = std::max(100.f, viewW - 42.f);
-        int visibleIndex = 0;
+        float availableW = std::max(1.f, viewW - 28.f);
+        float availableH = std::max(1.f, viewH - 58.f);
+        float previewScale = std::min(availableW / sourceW, availableH / sourceH);
+        float renderedW = sourceW * previewScale;
+        float renderedH = sourceH * previewScale;
+
+        auto canvas = CCLayer::create();
+        canvas->setContentSize({sourceW, sourceH});
+        canvas->setAnchorPoint({0.f, 0.f});
+        canvas->setScale(previewScale);
+        canvas->setPosition({(viewW - renderedW) * .5f, (viewH - 42.f - renderedH) * .5f});
+        view->addChild(canvas);
+
         std::vector<CCNode*> previewNodes(m_elements.size(), nullptr);
         for (std::size_t elementIndex = 0; elementIndex < m_elements.size(); ++elementIndex) {
             auto const& e = m_elements[elementIndex];
             if (!e.visible) continue;
-            float y = rowTop - rowGap * static_cast<float>(visibleIndex++);
-            if (y < 56.f) break;
 
+            CCNode* elementNode = nullptr;
             if (e.type == "Scroller") {
-                float scrollW = std::min(itemW, 230.f);
-                float scrollH = 42.f;
-                auto scrollNode = geode::ScrollLayer::create({scrollW, scrollH});
-                scrollNode->setPosition({viewW / 2.f, y});
+                auto scrollNode = geode::ScrollLayer::create({e.width, e.height});
+                scrollNode->setAnchorPoint({0.f, 0.f});
                 scrollNode->setStealingTouches(true);
                 scrollNode->setCancelTouchLimit(8.f);
-                float contentH = 104.f;
-                scrollNode->m_contentLayer->setContentSize({scrollW, contentH});
-                auto contentBg = CCLayerColor::create({35, 64, 94, 255}, scrollW, contentH);
+                scrollNode->m_contentLayer->setContentSize({e.width, e.height * 2.f});
+                auto contentBg = CCLayerColor::create({35, 64, 94, 255}, e.width, e.height * 2.f);
                 contentBg->setPosition({0.f, 0.f});
                 scrollNode->m_contentLayer->addChild(contentBg, -1);
-                auto contentLabel = label(e.value, 10.f, contentH - 22.f, .28f);
+                auto contentLabel = label(e.value, 8.f, e.height * 2.f - 20.f, .28f);
                 scrollNode->m_contentLayer->addChild(contentLabel);
-                auto hint = label("ScrollLayer", 10.f, contentH - 52.f, .23f);
+                auto hint = label("ScrollLayer", 8.f, e.height * 2.f - 48.f, .23f);
                 scrollNode->m_contentLayer->addChild(hint);
-                previewNodes[elementIndex] = scrollNode;
-                view->addChild(scrollNode);
+                elementNode = scrollNode;
             } else {
                 auto elementLayer = CCLayer::create();
-                elementLayer->setContentSize({itemW, 42.f});
-                elementLayer->setPosition({(viewW - itemW) / 2.f, y - 21.f});
-                auto bg = CCLayerColor::create({35, 64, 94, 255}, itemW, 42.f);
+                elementLayer->setContentSize({e.width, e.height});
+                elementLayer->setAnchorPoint({0.f, 0.f});
+                auto bgColor = e.type == "Popup" ? ccColor4B{45, 70, 100, 255} :
+                    e.type == "Button" ? ccColor4B{65, 105, 155, 255} :
+                    ccColor4B{35, 64, 94, 255};
+                auto bg = CCLayerColor::create(bgColor, e.width, e.height);
                 elementLayer->addChild(bg, -1);
 
                 if (e.type == "Button") {
                     auto buttonSprite = ButtonSprite::create(e.value.c_str());
-                    buttonSprite->setScale(.42f);
+                    float maxW = std::max(1.f, e.width - 12.f);
+                    float maxH = std::max(1.f, e.height - 8.f);
+                    float buttonScale = std::min(.42f, std::min(maxW / std::max(1.f, buttonSprite->getContentSize().width),
+                                                               maxH / std::max(1.f, buttonSprite->getContentSize().height)));
+                    buttonSprite->setScale(buttonScale);
                     auto button = CCMenuItemSpriteExtra::create(buttonSprite, this, menu_selector(BuildGeodeApp::onPreviewElement));
                     button->setTag(static_cast<int>(elementIndex));
                     auto menu = CCMenu::createWithItem(button);
-                    menu->setPosition({itemW / 2.f, 21.f});
+                    menu->setPosition({e.width * .5f, e.height * .5f});
                     elementLayer->addChild(menu);
                 } else if (e.type == "Text") {
                     auto textNode = CCLabelBMFont::create(e.value.c_str(), "goldFont.fnt");
-                    textNode->setPosition({itemW / 2.f, 21.f});
-                    textNode->setScale(.32f);
+                    textNode->setPosition({e.width * .5f, e.height * .5f});
+                    float textScale = std::min(.32f, std::min((e.width - 8.f) / std::max(1.f, textNode->getContentSize().width),
+                                                              (e.height - 4.f) / std::max(1.f, textNode->getContentSize().height)));
+                    textNode->setScale(std::max(.05f, textScale));
                     elementLayer->addChild(textNode);
                 } else if (e.type == "Toggle") {
                     auto off = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
@@ -552,53 +568,65 @@ class BuildGeodeApp final : public CCLayer {
                         auto toggle = CCMenuItemToggler::create(off, on, this, menu_selector(BuildGeodeApp::onPreviewElement));
                         toggle->setTag(static_cast<int>(elementIndex));
                         auto menu = CCMenu::createWithItem(toggle);
-                        menu->setPosition({itemW / 2.f, 21.f});
+                        menu->setPosition({e.width * .5f, e.height * .5f});
                         elementLayer->addChild(menu);
                     } else {
                         auto fallback = makeButton(e.value.c_str(), menu_selector(BuildGeodeApp::onPreviewElement), static_cast<int>(elementIndex), .34f);
                         auto menu = CCMenu::createWithItem(fallback);
-                        menu->setPosition({itemW / 2.f, 21.f});
+                        menu->setPosition({e.width * .5f, e.height * .5f});
                         elementLayer->addChild(menu);
                     }
                 } else if (e.type == "Dropdown") {
                     auto option = makeButton(e.value.c_str(), menu_selector(BuildGeodeApp::onPreviewElement), static_cast<int>(elementIndex), .34f);
                     auto menu = CCMenu::createWithItem(option);
-                    menu->setPosition({itemW / 2.f, 21.f});
+                    menu->setPosition({e.width * .5f, e.height * .5f});
                     elementLayer->addChild(menu);
                 } else if (e.type == "Popup") {
-                    auto popup = CCLayerColor::create({45, 70, 100, 255}, itemW - 20.f, 32.f);
-                    popup->setPosition({10.f, 5.f});
-                    auto popupText = label(e.value, 8.f, 16.f, .25f);
-                    popup->addChild(popupText);
-                    elementLayer->addChild(popup);
+                    auto popupText = label(e.value, 8.f, e.height * .5f, .25f);
+                    elementLayer->addChild(popupText);
                 } else if (e.type == "Slider") {
-                    auto track = CCLayerColor::create({90, 110, 135, 255}, itemW - 40.f, 5.f);
-                    track->setPosition({20.f, 18.f});
+                    auto trackW = std::max(1.f, e.width - 40.f);
+                    auto track = CCLayerColor::create({90, 110, 135, 255}, trackW, 5.f);
+                    track->setPosition({20.f, std::max(2.f, e.height * .5f - 2.5f)});
                     elementLayer->addChild(track);
                     auto knob = CCLayerColor::create({240, 190, 70, 255}, 12.f, 18.f);
                     float value = 50.f;
                     try { value = std::stof(e.value); } catch (...) {}
                     value = std::max(0.f, std::min(100.f, value));
-                    knob->setPosition({20.f + (itemW - 40.f) * value / 100.f - 6.f, 12.f});
+                    knob->setPosition({20.f + trackW * value / 100.f - 6.f, std::max(0.f, e.height * .5f - 9.f)});
                     elementLayer->addChild(knob);
                 } else if (e.type == "Layer") {
-                    elementLayer->addChild(label("CCLayer", 10.f, 21.f, .25f));
+                    elementLayer->addChild(label("CCLayer", 8.f, e.height * .5f, .25f));
                 }
-                previewNodes[elementIndex] = elementLayer;
-                if (e.parent >= 0 && static_cast<std::size_t>(e.parent) < previewNodes.size() &&
-                    previewNodes[e.parent] && m_elements[e.parent].type == "Layer") {
-                    previewNodes[e.parent]->addChild(elementLayer);
-                    elementLayer->setPosition({12.f, 12.f});
-                } else if (e.parent >= 0 && static_cast<std::size_t>(e.parent) < previewNodes.size() &&
-                    previewNodes[e.parent] && m_elements[e.parent].type == "Scroller") {
-                    auto parentScroll = typeinfo_cast<geode::ScrollLayer*>(previewNodes[e.parent]);
+                elementNode = elementLayer;
+            }
+
+            if (!elementNode) continue;
+            previewNodes[elementIndex] = elementNode;
+            elementNode->setPosition({e.x, e.y});
+
+            // Preserve saved parent relationships. Coordinates are converted
+            // from the editor's absolute canvas space into the parent's space.
+            if (e.parent >= 0 && static_cast<std::size_t>(e.parent) < elementIndex &&
+                previewNodes[static_cast<std::size_t>(e.parent)] &&
+                m_elements[static_cast<std::size_t>(e.parent)].visible) {
+                auto parentIndex = static_cast<std::size_t>(e.parent);
+                auto const& parentElement = m_elements[parentIndex];
+                auto localPosition = CCPoint{e.x - parentElement.x, e.y - parentElement.y};
+                if (parentElement.type == "Scroller") {
+                    auto parentScroll = typeinfo_cast<geode::ScrollLayer*>(previewNodes[parentIndex]);
                     if (parentScroll) {
-                        parentScroll->m_contentLayer->addChild(elementLayer);
-                        elementLayer->setPosition({10.f, 20.f});
-                    } else view->addChild(elementLayer);
+                        parentScroll->m_contentLayer->addChild(elementNode);
+                        elementNode->setPosition({localPosition.x, localPosition.y});
+                    } else {
+                        canvas->addChild(elementNode);
+                    }
                 } else {
-                    view->addChild(elementLayer);
+                    previewNodes[parentIndex]->addChild(elementNode);
+                    elementNode->setPosition(localPosition);
                 }
+            } else {
+                canvas->addChild(elementNode);
             }
         }
 

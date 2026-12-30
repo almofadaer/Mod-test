@@ -1,3 +1,8 @@
+## v0.6.33
+
+- Rebuilt Preview to use the Visual Editor canvas coordinate space, preserving element positions and dimensions with uniform fit scaling.
+- Preserved supported parent-child placement in the Preview canvas.
+
 ## v0.6.24
 
 - Added a `Token` string setting to the Geode mod settings with the requested export warning and Read and write permission reminder.
