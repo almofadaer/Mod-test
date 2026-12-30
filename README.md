@@ -68,3 +68,8 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 - Reads the local Token setting, uploads the current project manifest, then dispatches the target repository's `build.yml` workflow.
 - The token is sent in HTTPS Authorization headers and is not written to exported project files.
 - The target repository workflow must consume the manifest and build the `.geode`; a successful dispatch is not proof of a completed build.
+
+
+## v0.6.26
+- Complete remote Export flow: install the destination repository's build workflow, upload the current project's manifest, dispatch the workflow, generate a Geode project, compile an Android64 `.geode`, upload the artifact, and publish a release.
+- The generated mod currently exports the active screen's visible elements as positioned UI nodes. Script execution and advanced widget interactions are not yet translated into native runtime behavior.

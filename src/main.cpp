@@ -782,23 +782,166 @@ public:
         auto modName=m_exportName->getString(), author=m_exportAuthor->getString(), repo=m_exportRepo->getString();
         auto slash=repo.find('/');
         if(modName.empty()||author.empty()||slash==std::string::npos||slash==0||slash+1>=repo.size()||repo.find('/',slash+1)!=std::string::npos){FLAlertLayer::create("Export","Enter a mod name, author, and GitHub repository in owner/repo format.","OK")->show();return;}
-        if(!m_exportSync){FLAlertLayer::create("Export","Remote .geode builds require Sync to GitHub. Enable the checkbox and try again.","OK")->show();return;}
+        if(!m_exportSync){FLAlertLayer::create("Export","Enable Sync to GitHub to build a .geode remotely.","OK")->show();return;}
         auto token=Mod::get()->getSettingValue<std::string>("github-token");
-        if(token.empty()){FLAlertLayer::create("GitHub Token required","Open Build.geode settings and enter your GitHub token. Never share it. It is sent only to api.github.com over HTTPS.","OK")->show();return;}
+        if(token.empty()){FLAlertLayer::create("GitHub Token required","Open Build.geode settings and enter your token. It is sent only to api.github.com over HTTPS and is never included in the exported project.","OK")->show();return;}
+        for(char c:repo) if(!(std::isalnum(static_cast<unsigned char>(c))||c=='-'||c=='_'||c=='.'||c=='/')){FLAlertLayer::create("Invalid repository","Use only owner/repository, without a URL or extra path.","OK")->show();return;}
         std::string payload="{\"project\":\""+jsonEscape(m_project)+"\",\"modName\":\""+jsonEscape(modName)+"\",\"author\":\""+jsonEscape(author)+"\",\"screen\":\""+jsonEscape(m_activeScreen)+"\",\"elements\":[";
         for(std::size_t i=0;i<m_elements.size();++i){auto const&e=m_elements[i];if(i)payload+=",";payload+="{\"type\":\""+jsonEscape(e.type)+"\",\"name\":\""+jsonEscape(e.name)+"\",\"value\":\""+jsonEscape(e.value)+"\",\"visible\":"+std::string(e.visible?"true":"false")+",\"x\":"+fmt::format("{:.2f}",e.x)+",\"y\":"+fmt::format("{:.2f}",e.y)+",\"width\":"+fmt::format("{:.2f}",e.width)+",\"height\":"+fmt::format("{:.2f}",e.height)+"}";}
         payload+="],\"script\":\""+jsonEscape(m_script)+"\"}";
-        auto path="build-geode-export/"+safeKey(m_project)+".json";
-        auto api="https://api.github.com/repos/"+repo+"/contents/"+path;
-        auto body="{\"message\":\"Build.geode export "+jsonEscape(m_project)+"\",\"content\":\""+base64Encode(payload)+"\"}";
-        FLAlertLayer::create("Export started","Uploading the project manifest, then requesting the target repository's build.yml workflow...","OK")->show();
-        auto request=web::WebRequest().userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").bodyString(body).timeout(std::chrono::seconds(45));
-        m_exportTask.spawn(request.put(api),[this,repo,token](web::WebResponse uploaded){
-            if(!uploaded.ok()){FLAlertLayer::create("GitHub upload failed",fmt::format("GitHub returned HTTP {}. Check repository access and Contents: Read and write permission.",uploaded.code()),"OK")->show();return;}
-            auto dispatch=web::WebRequest().userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").bodyString("{\"ref\":\"main\"}").timeout(std::chrono::seconds(45));
-            m_exportTask.spawn(dispatch.post("https://api.github.com/repos/"+repo+"/actions/workflows/build.yml/dispatches"),[this](web::WebResponse result){
-                if(!result.ok()){FLAlertLayer::create("Workflow dispatch failed",fmt::format("Manifest uploaded, but GitHub returned HTTP {}. The target repository needs build.yml with workflow_dispatch and Actions: Read and write permission.",result.code()),"OK")->show();return;}
-                FLAlertLayer::create("Export requested","Manifest uploaded to build-geode-export/ and build.yml was triggered. The target workflow must consume the manifest and compile/publish the .geode. Dispatch success does not confirm a package build.","OK")->show();
+        auto headers=[&](web::WebRequest request){return request.userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").timeout(std::chrono::seconds(60));};
+        auto workflowText=std::string(R"BGEOF(name: Build exported Geode mod
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Geode project from Build.geode manifest
+        env:
+          RUN_NUMBER: \${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, pathlib
+          manifest_path = pathlib.Path("build-geode-export/project.json")
+          if not manifest_path.exists():
+              raise SystemExit("Missing build-geode-export/project.json")
+          data = json.loads(manifest_path.read_text(encoding="utf-8"))
+          def ident(s):
+              s = re.sub(r"[^a-zA-Z0-9_]+", "_", s.strip().lower()).strip("_")
+              return s or "exported_mod"
+          author = ident(data.get("author", "creator"))
+          slug = ident(data.get("modName", "exported_mod"))
+          mod_id = (author + "." + slug)[:64]
+          version = "v1.0." + os.environ.get("RUN_NUMBER", "1")
+          pathlib.Path("src").mkdir(exist_ok=True)
+          pathlib.Path("mod.json").write_text(json.dumps({
+              "$schema":"https://raw.githubusercontent.com/geode-sdk/geode/main/mod.schema.json",
+              "geode":"6.2.0","gd":{"android":"2.2091"},
+              "id":mod_id,"name":data.get("modName","Exported Mod")[:64],
+              "version":version,"developer":data.get("author","Unknown")[:64],
+              "description":"Generated with Build.geode."
+          },ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          pathlib.Path("CMakeLists.txt").write_text(
+              "cmake_minimum_required(VERSION 3.21)\nproject(ExportedMod VERSION 1.0.0)\n"
+              "set(CMAKE_CXX_STANDARD 20)\nadd_library(\\${PROJECT_NAME} SHARED src/main.cpp)\n"
+              "if(NOT DEFINED ENV{GEODE_SDK})\n message(FATAL_ERROR \"GEODE_SDK is not set\")\nendif()\n"
+              "include(\$ENV{GEODE_SDK}/ ಕಾಮ)\n".replace("include(\$ENV{GEODE_SDK}/ ಕಾಮ)", "include($ENV{GEODE_SDK}/cmake/Geode.cmake)"),
+              encoding="utf-8")
+          items=[]
+          for e in data.get("elements",[]):
+              if not e.get("visible",True): continue
+              def cppstr(v): return json.dumps(str(v),ensure_ascii=True)
+              items.append("    {"+", ".join([cppstr(e.get("type","Text")),cppstr(e.get("name","Element")),cppstr(e.get("value","")), "true",
+                  f"{float(e.get('x',18)):.2f}f",f"{float(e.get('y',50)):.2f}f",f"{max(24,float(e.get('width',112))):.2f}f",f"{max(20,float(e.get('height',42))):.2f}f"] )+"},")
+          arr="\n".join(items) if items else '    {"Text","Empty","No visible elements",true,20.f,20.f,160.f,36.f},'
+          cpp = r'''#include <Geode/Geode.hpp>
+          #include <algorithm>
+          using namespace geode::prelude;
+          namespace {
+          struct ExportItem { const char* type; const char* name; const char* value; bool visible; float x,y,w,h; };
+          static ExportItem const kItems[] = {
+          __ITEMS__
+          };
+          class ExportedProjectLayer final : public CCLayer {
+          public:
+              bool init() override {
+                  if (!CCLayer::init()) return false;
+                  auto win = CCDirector::sharedDirector()->getWinSize();
+                  auto bg = CCLayerColor::create({18, 30, 48, 245}, win.width, win.height);
+                  this->addChild(bg);
+                  auto title = CCLabelBMFont::create("__TITLE__", "bigFont.fnt");
+                  title->setPosition({win.width/2.f, win.height-45.f}); title->setScale(.45f); this->addChild(title);
+                  for (auto const& item : kItems) {
+                      if (!item.visible) continue;
+                      auto box = CCLayerColor::create(
+                          std::string(item.type) == "Button" ? ccColor4B{55,105,165,255} : ccColor4B{42,72,102,255},
+                          item.w, item.h);
+                      box->setPosition({item.x,item.y}); this->addChild(box);
+                      auto label = CCLabelBMFont::create(item.value, "goldFont.fnt");
+                      label->setPosition({item.w/2.f,item.h/2.f}); label->setScale(.25f); box->addChild(label);
+                      auto name = CCLabelBMFont::create(item.name, "goldFont.fnt");
+                      name->setAnchorPoint({0.f,.5f}); name->setPosition({3.f,item.h-7.f}); name->setScale(.18f); box->addChild(name);
+                  }
+                  auto close = CCMenu::createWithItem(CCMenuItemSpriteExtra::create(
+                      ButtonSprite::create("Close"), this, menu_selector(ExportedProjectLayer::onClose)));
+                  close->setPosition({win.width-48.f,win.height-42.f}); this->addChild(close);
+                  return true;
+              }
+              void onClose(CCObject*) { this->removeFromParentAndCleanup(true); }
+              CREATE_FUNC(ExportedProjectLayer);
+          };
+          }
+          class $modify(ExportedProjectMenuLayer, MenuLayer) {
+          public:
+              bool init() {
+                  if (!MenuLayer::init()) return false;
+                  auto menu = this->getChildByID("bottom-menu");
+                  if (menu) {
+                      auto item = CCMenuItemSpriteExtra::create(ButtonSprite::create("Open __BUTTON__"),
+                          this, menu_selector(ExportedProjectMenuLayer::onOpenExported));
+                      item->setID("build-geode-export-open");
+                      menu->addChild(item);
+                      menu->updateLayout();
+                  }
+                  return true;
+              }
+              void onOpenExported(CCObject*) {
+                  auto layer = ExportedProjectLayer::create();
+                  if (layer) this->addChild(layer, 1000);
+              }
+          };
+          '''
+          cpp=cpp.replace("__ITEMS__",arr).replace("__TITLE__",data.get("modName","Exported Mod").replace('"','\\"')).replace("__BUTTON__",data.get("modName","Mod").replace('"',''))
+          pathlib.Path("src/main.cpp").write_text(cpp,encoding="utf-8")
+          print("Generated",mod_id,version,"with",len(items),"visible elements")
+          PY
+      - name: Build Android 64-bit .geode
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          target: Android64
+      - name: Prepare package
+        id: package
+        run: |
+          BUILD_DIR="\${{ steps.build.outputs.build-output }}"
+          FILE="$(find "$BUILD_DIR" -type f -name '*.geode' -print -quit)"
+          test -n "$FILE"
+          VERSION="$(jq -r '.version' mod.json)"
+          OUT="$BUILD_DIR/$(jq -r '.id' mod.json)-$VERSION.geode"
+          cp "$FILE" "$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Exported-Geode-Android64
+          path: \${{ steps.package.outputs.file }}
+          if-no-files-found: error
+      - name: Publish release
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          VERSION="$(jq -r '.version' mod.json)"
+          gh release create "$VERSION" "\${{ steps.package.outputs.file }}" --title "$(jq -r '.name' mod.json) $VERSION" --notes "Generated by Build.geode." --latest
+)BGEOF");
+        auto workflowBody="{\"message\":\"Build.geode: install export builder workflow\",\"content\":\""+base64Encode(workflowText)+"\"}";
+        auto workflowURL="https://api.github.com/repos/"+repo+"/contents/.github/workflows/build-geode-export.yml";
+        FLAlertLayer::create("Export","Installing the build workflow and uploading your project. GitHub will compile and publish the .geode.","OK")->show();
+        m_exportTask.spawn(headers(web::WebRequest().bodyString(workflowBody)).put(workflowURL),[this,repo,token,payload,headers](web::WebResponse workflowResult) mutable {
+            if(!workflowResult.ok()){FLAlertLayer::create("Workflow setup failed",fmt::format("Could not install build-geode-export.yml (HTTP {}). Check Contents: Read and write and Workflow permissions. If this file already exists, remove it or update it first.",workflowResult.code()),"OK")->show();return;}
+            auto path="build-geode-export/project.json";
+            auto manifestBody="{\"message\":\"Build.geode: export project\",\"content\":\""+base64Encode(payload)+"\"}";
+            auto manifestURL="https://api.github.com/repos/"+repo+"/contents/"+path;
+            m_exportTask.spawn(headers(web::WebRequest().bodyString(manifestBody)).put(manifestURL),[this,repo,token,headers](web::WebResponse manifestResult) mutable {
+                if(!manifestResult.ok()){FLAlertLayer::create("Project upload failed",fmt::format("GitHub returned HTTP {} while uploading project.json. Check Contents: Read and write.",manifestResult.code()),"OK")->show();return;}
+                auto dispatchBody="{\"ref\":\"main\"}";
+                auto dispatchURL="https://api.github.com/repos/"+repo+"/actions/workflows/build-geode-export.yml/dispatches";
+                m_exportTask.spawn(headers(web::WebRequest().bodyString(dispatchBody)).post(dispatchURL),[this](web::WebResponse result){
+                    if(!result.ok()){FLAlertLayer::create("Build request failed",fmt::format("Project uploaded, but GitHub returned HTTP {} when starting the build. Check Actions: Read and write.",result.code()),"OK")->show();return;}
+                    FLAlertLayer::create("Build started","GitHub accepted the build request. The workflow will generate the Geode project, compile the Android64 .geode, upload an artifact, and publish a release in the destination repository. Check Actions in that repository for the result.","OK")->show();
+                });
             });
         });
     }

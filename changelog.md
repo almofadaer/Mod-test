@@ -116,3 +116,9 @@
 - Added Editor Export dialog and GitHub manifest upload.
 - Uses the local Token setting to request the target repository's build.yml workflow.
 - Documents target workflow requirements and permissions.
+
+
+## v0.6.26
+- Export now installs a reusable build-geode-export.yml workflow in the destination repository.
+- Uploads the current project manifest and dispatches the generated workflow.
+- The workflow generates a standalone Geode Android64 project, compiles its .geode, uploads an Actions artifact, and publishes a GitHub release.
