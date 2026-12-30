@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.12",
+  "version": "v0.6.13",
   "developer": "almofadaer",
-  "description": "Build.geode adds project screens, redirect scripting, visual coding blocks, and layered preview elements.",
+  "description": "Build.geode adds a drag-and-snap Visual Coding editor alongside project screens and layered preview tools.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

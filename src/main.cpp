@@ -52,6 +52,13 @@ class BuildGeodeApp final : public CCLayer {
     geode::TextInput* m_valueInput = nullptr;
     bool m_editingName = false;
     CCLayer* m_dialog = nullptr;
+    CCLayerColor* m_visualCanvas = nullptr;
+    std::vector<std::string> m_visualBlocks;
+    std::vector<CCLayerColor*> m_visualBlockNodes;
+    CCLayerColor* m_visualDragNode = nullptr;
+    CCPoint m_visualDragOffset = CCPointZero;
+    geode::TextInput* m_visualInput = nullptr;
+    int m_visualEditingIndex = -1;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
     std::string legacyProjectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
@@ -186,6 +193,9 @@ class BuildGeodeApp final : public CCLayer {
             m_pageRoot = nullptr;
         }
         m_scroll = nullptr;
+        m_visualCanvas = nullptr;
+        m_visualBlockNodes.clear();
+        m_visualDragNode = nullptr;
     }
 
     void header(char const* section, char const* subtitle) {
@@ -939,7 +949,7 @@ public:
     void onCancelScreenName(CCObject*) {
         if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
         m_screenInput = nullptr;
-        showScreens();
+        onScreens(nullptr);
     }
     void onDeleteScreen(CCObject*) {
         if (m_screens.size() <= 1) {
@@ -954,6 +964,79 @@ public:
         showEditor();
     }
 
+    std::string visualBlockLabel(std::string const& command) const {
+        std::istringstream in(command);
+        std::string op;
+        in >> op;
+        std::string rest;
+        std::getline(in, rest);
+        auto first = rest.find_first_not_of(" \t");
+        if (first != std::string::npos) rest = rest.substr(first);
+        if (op == "set") return "SET VALUE  " + rest;
+        if (op == "rename") return "RENAME  " + rest;
+        if (op == "visible") return (rest.find("false") != std::string::npos ? "HIDE  " : "SHOW  ") + rest;
+        if (op == "redirect") return "REDIRECT  " + rest;
+        if (!op.empty() && op[0] == '#') return command;
+        return "SCRIPT  " + command;
+    }
+
+    ccColor4B visualBlockColor(std::string const& command) const {
+        if (command.rfind("set ", 0) == 0 || command.rfind("rename ", 0) == 0) return {45, 125, 205, 255};
+        if (command.rfind("visible ", 0) == 0) return {70, 165, 105, 255};
+        if (command.rfind("redirect ", 0) == 0) return {155, 90, 195, 255};
+        return {100, 110, 125, 255};
+    }
+
+    CCLayerColor* createVisualBlock(std::string const& command, int index, float width) {
+        auto block = CCLayerColor::create(visualBlockColor(command), width, 42.f);
+        block->setTag(index);
+        auto tab = CCLayerColor::create({225, 225, 235, 255}, 34.f, 5.f);
+        tab->setPosition({16.f, 37.f});
+        block->addChild(tab);
+        auto socket = CCLayerColor::create({20, 35, 52, 255}, 34.f, 5.f);
+        socket->setPosition({16.f, 0.f});
+        block->addChild(socket);
+        auto textNode = label(visualBlockLabel(command), 12.f, 21.f, .27f);
+        textNode->setColor({255, 255, 255});
+        block->addChild(textNode);
+        return block;
+    }
+
+    void refreshVisualCode() {
+        if (!m_visualCanvas) return;
+        m_visualCanvas->removeAllChildrenWithCleanup(true);
+        m_visualBlockNodes.clear();
+        auto size = m_visualCanvas->getContentSize();
+        float y = size.height - 34.f;
+        float width = std::max(130.f, size.width - 24.f);
+        for (std::size_t i = 0; i < m_visualBlocks.size(); ++i) {
+            auto block = createVisualBlock(m_visualBlocks[i], static_cast<int>(i), width);
+            block->setPosition({12.f, y - 21.f});
+            m_visualCanvas->addChild(block);
+            m_visualBlockNodes.push_back(block);
+            y -= 48.f;
+        }
+        if (m_visualBlocks.empty()) {
+            auto hint = label("Drag blocks here and snap them together", 12.f, size.height - 30.f, .27f);
+            m_visualCanvas->addChild(hint);
+        }
+    }
+
+    void saveVisualCode() {
+        m_script.clear();
+        for (auto const& block : m_visualBlocks) {
+            if (!m_script.empty()) m_script += "\n";
+            m_script += block;
+        }
+        saveScript();
+    }
+
+    void addVisualBlock(std::string const& command) {
+        m_visualBlocks.push_back(command);
+        saveVisualCode();
+        refreshVisualCode();
+    }
+
     void onVisualCoding(CCObject*) {
         m_page = Page::VisualCode;
         clearPage();
@@ -962,54 +1045,180 @@ public:
         addChild(m_pageRoot);
         card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
         header("VISUAL CODING", m_project.c_str());
-        auto panel = card(m_pageRoot, win.width * .12f, 66.f, win.width * .76f, win.height - 156.f, {25, 48, 75, 255});
-        panel->addChild(label("CLICK A BLOCK TO ADD ITS SCRIPT COMMAND", 18.f, win.height - 112.f, .29f));
-        panel->addChild(label("Blocks write to the same script used by Script Editor.", 18.f, win.height - 142.f, .25f));
-        auto blocks = CCMenu::create();
-        blocks->addChild(makeButton("Set selected element value", menu_selector(BuildGeodeApp::onBlockSet), 0, .38f));
-        blocks->addChild(makeButton("Rename selected element", menu_selector(BuildGeodeApp::onBlockRename), 0, .38f));
-        blocks->addChild(makeButton("Show selected element", menu_selector(BuildGeodeApp::onBlockShow), 0, .38f));
-        blocks->addChild(makeButton("Hide selected element", menu_selector(BuildGeodeApp::onBlockHide), 0, .38f));
-        blocks->addChild(makeButton("Redirect to active screen", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .38f));
-        blocks->alignItemsVerticallyWithPadding(12.f);
-        blocks->setPosition({(win.width * .76f) / 2.f, (win.height - 156.f) * .52f});
-        panel->addChild(blocks);
-        auto back = CCMenu::createWithItem(makeButton("Back", menu_selector(BuildGeodeApp::onBackEditor), 0, .40f));
-        back->setPosition({win.width / 2.f, 32.f});
-        m_pageRoot->addChild(back);
+        auto panel = card(m_pageRoot, 12.f, 58.f, win.width - 24.f, win.height - 136.f, {25, 48, 75, 255});
+        panel->addChild(label("BLOCK PALETTE", 12.f, win.height - 104.f, .27f));
+        panel->addChild(label("WORKSPACE — drag blocks to reorder and snap", win.width * .31f, win.height - 104.f, .25f));
+        auto palette = card(panel, 8.f, 10.f, win.width * .26f, win.height - 170.f, {17, 34, 54, 255});
+        auto paletteMenu = CCMenu::create();
+        paletteMenu->addChild(makeButton("+ Set value", menu_selector(BuildGeodeApp::onBlockSet), 0, .34f));
+        paletteMenu->addChild(makeButton("+ Rename", menu_selector(BuildGeodeApp::onBlockRename), 0, .34f));
+        paletteMenu->addChild(makeButton("+ Show", menu_selector(BuildGeodeApp::onBlockShow), 0, .34f));
+        paletteMenu->addChild(makeButton("+ Hide", menu_selector(BuildGeodeApp::onBlockHide), 0, .34f));
+        paletteMenu->addChild(makeButton("+ Redirect", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .34f));
+        paletteMenu->alignItemsVerticallyWithPadding(13.f);
+        paletteMenu->setPosition({palette->getContentSize().width / 2.f, palette->getContentSize().height / 2.f});
+        palette->addChild(paletteMenu);
+
+        m_visualCanvas = card(panel, win.width * .29f, 10.f, win.width * .68f, win.height - 170.f, {12, 25, 41, 255});
+        m_visualBlocks.clear();
+        std::istringstream existing(m_script);
+        std::string line;
+        while (std::getline(existing, line)) {
+            auto first = line.find_first_not_of(" \t\r");
+            if (first != std::string::npos) m_visualBlocks.push_back(line.substr(first));
+        }
+        refreshVisualCode();
+        auto actions = CCMenu::create();
+        actions->addChild(makeButton("Edit block", menu_selector(BuildGeodeApp::onEditVisualBlock), 0, .34f));
+        actions->addChild(makeButton("Delete last", menu_selector(BuildGeodeApp::onDeleteVisualBlock), 0, .34f));
+        actions->addChild(makeButton("Open Script", menu_selector(BuildGeodeApp::onScript), 0, .34f));
+        actions->addChild(makeButton("Back", menu_selector(BuildGeodeApp::onBackEditor), 0, .34f));
+        actions->alignItemsHorizontallyWithPadding(10.f);
+        actions->setPosition({win.width / 2.f, 28.f});
+        m_pageRoot->addChild(actions);
+        setTouchEnabled(true);
+        setTouchMode(kCCTouchesOneByOne);
     }
 
-    void appendBlock(std::string const& command) {
-        if (!m_script.empty() && m_script.back() != '\n') m_script += "\n";
-        m_script += command;
-        saveScript();
-        onScript(nullptr);
-    }
     void onBlockSet(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
             FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
         }
-        appendBlock("set " + std::to_string(m_selected) + " " + m_elements[m_selected].value);
+        addVisualBlock("set " + std::to_string(m_selected) + " " + m_elements[m_selected].value);
     }
     void onBlockRename(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
             FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
         }
-        appendBlock("rename " + std::to_string(m_selected) + " " + m_elements[m_selected].name);
+        addVisualBlock("rename " + std::to_string(m_selected) + " " + m_elements[m_selected].name);
     }
     void onBlockShow(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
             FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
         }
-        appendBlock("visible " + std::to_string(m_selected) + " true");
+        addVisualBlock("visible " + std::to_string(m_selected) + " true");
     }
     void onBlockHide(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
             FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
         }
-        appendBlock("visible " + std::to_string(m_selected) + " false");
+        addVisualBlock("visible " + std::to_string(m_selected) + " false");
     }
-    void onBlockRedirect(CCObject*) { appendBlock("redirect " + m_activeScreen); }
+    void onBlockRedirect(CCObject*) { addVisualBlock("redirect " + m_activeScreen); }
+
+    void onEditVisualBlock(CCObject*) {
+        if (m_visualBlocks.empty()) {
+            FLAlertLayer::create("Visual Coding", "Add a block first.", "OK")->show();
+            return;
+        }
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_visualEditingIndex = static_cast<int>(m_visualBlocks.size()) - 1;
+        auto layer = CCLayerColor::create({10, 20, 32, 245});
+        layer->setContentSize(win);
+        layer->setZOrder(100);
+        addChild(layer);
+        auto title = CCLabelBMFont::create("EDIT BLOCK COMMAND", "bigFont.fnt");
+        title->setPosition({win.width / 2.f, win.height * .65f});
+        title->setScale(.42f);
+        layer->addChild(title);
+        m_visualInput = geode::TextInput::create(win.width * .65f, "set 0 value");
+        m_visualInput->setPosition({win.width / 2.f, win.height * .52f});
+        m_visualInput->setMaxCharCount(180);
+        m_visualInput->setString(m_visualBlocks[m_visualEditingIndex]);
+        layer->addChild(m_visualInput);
+        auto menu = CCMenu::create();
+        menu->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onSaveVisualBlock), 0, .42f));
+        menu->addChild(makeButton("Cancel", menu_selector(BuildGeodeApp::onCancelVisualBlock), 0, .42f));
+        menu->alignItemsHorizontallyWithPadding(20.f);
+        menu->setPosition({win.width / 2.f, win.height * .38f});
+        layer->addChild(menu);
+        m_dialog = layer;
+        m_visualInput->focus();
+    }
+
+    void onSaveVisualBlock(CCObject*) {
+        if (!m_visualInput || m_visualEditingIndex < 0 ||
+            static_cast<std::size_t>(m_visualEditingIndex) >= m_visualBlocks.size()) return;
+        auto command = m_visualInput->getString();
+        auto first = command.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) {
+            FLAlertLayer::create("Invalid block", "The command cannot be empty.", "OK")->show();
+            return;
+        }
+        command = command.substr(first);
+        std::istringstream in(command);
+        std::string op;
+        in >> op;
+        if (op != "set" && op != "rename" && op != "visible" && op != "redirect" && op[0] != '#') {
+            FLAlertLayer::create("Invalid block", "Use set, rename, visible, redirect, or a # comment.", "OK")->show();
+            return;
+        }
+        m_visualBlocks[m_visualEditingIndex] = command;
+        if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
+        m_visualInput = nullptr;
+        m_visualEditingIndex = -1;
+        saveVisualCode();
+        refreshVisualCode();
+    }
+
+    void onCancelVisualBlock(CCObject*) {
+        if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
+        m_visualInput = nullptr;
+        m_visualEditingIndex = -1;
+    }
+
+    void onDeleteVisualBlock(CCObject*) {
+        if (m_visualBlocks.empty()) return;
+        m_visualBlocks.pop_back();
+        saveVisualCode();
+        refreshVisualCode();
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        if (m_page != Page::VisualCode || !m_visualCanvas) return false;
+        auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
+        for (auto* block : m_visualBlockNodes) {
+            if (block && block->getBoundingBox().containsPoint(point)) {
+                m_visualDragNode = block;
+                m_visualDragOffset = block->getPosition() - point;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        if (!m_visualDragNode || !m_visualCanvas) return;
+        auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
+        auto size = m_visualCanvas->getContentSize();
+        auto width = m_visualDragNode->getContentSize().width;
+        auto x = std::max(0.f, std::min(size.width - width, point.x + m_visualDragOffset.x));
+        auto y = std::max(21.f, std::min(size.height - 21.f, point.y + m_visualDragOffset.y));
+        m_visualDragNode->setPosition({x, y});
+    }
+
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (!m_visualDragNode || !m_visualCanvas) return;
+        std::sort(m_visualBlockNodes.begin(), m_visualBlockNodes.end(),
+            [](CCLayerColor* a, CCLayerColor* b) { return a->getPositionY() > b->getPositionY(); });
+        std::vector<std::string> reordered;
+        for (std::size_t i = 0; i < m_visualBlockNodes.size(); ++i) {
+            auto* node = m_visualBlockNodes[i];
+            auto index = node->getTag();
+            if (index >= 0 && static_cast<std::size_t>(index) < m_visualBlocks.size())
+                reordered.push_back(m_visualBlocks[index]);
+            node->setPosition({12.f, m_visualCanvas->getContentSize().height - 34.f - 48.f * static_cast<float>(i) - 21.f});
+            node->setTag(static_cast<int>(i));
+        }
+        m_visualBlocks = std::move(reordered);
+        m_visualDragNode = nullptr;
+        saveVisualCode();
+        refreshVisualCode();
+    }
+
+    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
+        m_visualDragNode = nullptr;
+    }
 
     void onUndo(CCObject*) {
         if (m_undoStack.empty()) {

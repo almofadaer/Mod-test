@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.12 — added project screens, script help, Visual Coding blocks, and layered Preview elements.
+v0.6.13 — added draggable, snapping Visual Coding blocks with edit, delete, reorder, and Script Editor synchronization.
 
 ## Included in this version
 
@@ -26,7 +26,7 @@ v0.6.12 — added project screens, script help, Visual Coding blocks, and layere
 ## Known limitations
 
 - The Script Editor runs Build.geode's small project-command language; it does not compile arbitrary C++ or Lua.
-- Visual Coding currently uses a click-to-add block palette, not freeform drag-and-snap Scratch blocks.
+- Visual Coding provides draggable command blocks that snap into a vertical sequence and synchronize with the Script Editor. Supported commands are `set`, `rename`, `visible`, and `redirect`.
 - Preview uses native Cocos/Geode nodes where available; Popup and Slider are lightweight visual approximations, not full modal/control implementations.
 - `redirect` changes the active editor screen and loads that screen's saved elements; it is not yet a runtime scene router for exported mods.
 - Sprite browsing, full event execution, a complete Export Manager, project packaging into a new .geode, and cancellable update UI still require implementation.

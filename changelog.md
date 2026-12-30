@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.13
+- Replaced the click-to-add Visual Coding palette with draggable blocks that snap into a vertical command stack.
+- Added block editing, deletion, reordering, and Script Editor synchronization.
+- Fixed the Screen Manager cancel action compile error.
+- Preserved existing project data when migrating to per-screen storage.
+
 ## v0.6.12
 - Added a per-project Screen Manager with create, rename, delete, and screen switching.
 - Added the `redirect SCREEN` script command.
