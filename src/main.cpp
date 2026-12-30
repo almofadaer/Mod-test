@@ -59,6 +59,9 @@ class BuildGeodeApp final : public CCLayer {
     CCPoint m_visualDragOffset = CCPointZero;
     geode::TextInput* m_visualInput = nullptr;
     int m_visualEditingIndex = -1;
+    bool m_visualPanning = false;
+    CCPoint m_visualLastTouch = CCPointZero;
+    float m_visualZoom = 1.f;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
     std::string legacyProjectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
@@ -1055,11 +1058,20 @@ public:
         paletteMenu->addChild(makeButton("+ Show", menu_selector(BuildGeodeApp::onBlockShow), 0, .34f));
         paletteMenu->addChild(makeButton("+ Hide", menu_selector(BuildGeodeApp::onBlockHide), 0, .34f));
         paletteMenu->addChild(makeButton("+ Redirect", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .34f));
-        paletteMenu->alignItemsVerticallyWithPadding(13.f);
+        paletteMenu->addChild(makeButton("+ Button pressed", menu_selector(BuildGeodeApp::onBlockButtonPressed), 0, .31f));
+        paletteMenu->alignItemsVerticallyWithPadding(9.f);
         paletteMenu->setPosition({palette->getContentSize().width / 2.f, palette->getContentSize().height / 2.f});
         palette->addChild(paletteMenu);
 
         m_visualCanvas = card(panel, win.width * .29f, 10.f, win.width * .68f, win.height - 170.f, {12, 25, 41, 255});
+        m_visualZoom = 1.f;
+        m_visualCanvas->setScale(m_visualZoom);
+        auto zoomMenu = CCMenu::create();
+        zoomMenu->addChild(makeSpriteButton("zoomInBtn_001.png", "+", menu_selector(BuildGeodeApp::onVisualZoomIn), 0, .42f));
+        zoomMenu->addChild(makeSpriteButton("zoomOutBtn_001.png", "-", menu_selector(BuildGeodeApp::onVisualZoomOut), 0, .42f));
+        zoomMenu->alignItemsHorizontallyWithPadding(8.f);
+        zoomMenu->setPosition({m_visualCanvas->getContentSize().width - 42.f, m_visualCanvas->getContentSize().height - 18.f});
+        panel->addChild(zoomMenu, 5);
         m_visualBlocks.clear();
         std::istringstream existing(m_script);
         std::string line;
@@ -1106,6 +1118,27 @@ public:
     }
     void onBlockRedirect(CCObject*) { addVisualBlock("redirect " + m_activeScreen); }
 
+    void onBlockButtonPressed(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size() ||
+            m_elements[m_selected].type != "Button") {
+            FLAlertLayer::create("Select a Button", "Select a Button element first, then add this event.", "OK")->show();
+            return;
+        }
+        addVisualBlock("event button_pressed " + std::to_string(m_selected));
+    }
+
+    void onVisualZoomIn(CCObject*) {
+        if (!m_visualCanvas) return;
+        m_visualZoom = std::min(2.5f, m_visualZoom + .15f);
+        m_visualCanvas->setScale(m_visualZoom);
+    }
+
+    void onVisualZoomOut(CCObject*) {
+        if (!m_visualCanvas) return;
+        m_visualZoom = std::max(.5f, m_visualZoom - .15f);
+        m_visualCanvas->setScale(m_visualZoom);
+    }
+
     void onEditVisualBlock(CCObject*) {
         if (m_visualBlocks.empty()) {
             FLAlertLayer::create("Visual Coding", "Add a block first.", "OK")->show();
@@ -1149,8 +1182,8 @@ public:
         std::istringstream in(command);
         std::string op;
         in >> op;
-        if (op != "set" && op != "rename" && op != "visible" && op != "redirect" && op[0] != '#') {
-            FLAlertLayer::create("Invalid block", "Use set, rename, visible, redirect, or a # comment.", "OK")->show();
+        if (op != "set" && op != "rename" && op != "visible" && op != "redirect" && op != "event" && op[0] != '#') {
+            FLAlertLayer::create("Invalid block", "Use set, rename, visible, redirect, event, or a # comment.", "OK")->show();
             return;
         }
         m_visualBlocks[m_visualEditingIndex] = command;
@@ -1184,10 +1217,21 @@ public:
                 return true;
             }
         }
-        return false;
+        // Empty workspace space is pannable too; the user is not limited to
+        // dragging individual blocks to navigate the visual canvas.
+        m_visualPanning = true;
+        m_visualLastTouch = touch->getLocation();
+        return true;
     }
 
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        if (m_visualPanning && m_visualCanvas) {
+            auto now = touch->getLocation();
+            auto delta = now - m_visualLastTouch;
+            m_visualLastTouch = now;
+            m_visualCanvas->setPosition(m_visualCanvas->getPosition() + delta);
+            return;
+        }
         if (!m_visualDragNode || !m_visualCanvas) return;
         auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
         auto size = m_visualCanvas->getContentSize();
@@ -1198,6 +1242,7 @@ public:
     }
 
     void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if (m_visualPanning) { m_visualPanning = false; return; }
         if (!m_visualDragNode || !m_visualCanvas) return;
         std::sort(m_visualBlockNodes.begin(), m_visualBlockNodes.end(),
             [](CCLayerColor* a, CCLayerColor* b) { return a->getPositionY() > b->getPositionY(); });
@@ -1217,6 +1262,7 @@ public:
     }
 
     void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
+        m_visualPanning = false;
         m_visualDragNode = nullptr;
     }
 

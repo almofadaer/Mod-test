@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.13 — added draggable, snapping Visual Coding blocks with edit, delete, reorder, and Script Editor synchronization.
+v0.6.14 — added workspace zoom/pan controls and a Button pressed event block.
 
 ## Included in this version
 
@@ -13,7 +13,8 @@ v0.6.13 — added draggable, snapping Visual Coding blocks with edit, delete, re
 - Visual elements: Layer, Button, Text, Popup, Toggle, Dropdown, Slider, and Scroller.
 - Per-project Screen Manager with create, rename, delete, and active-screen switching.
 - `redirect SCREEN` script command.
-- Visual Coding block palette that writes commands into the same Script Editor script.
+- Visual Coding block palette, including a Button pressed event declaration, synchronized with the Script Editor.
+- Zoom controls and panning across the Visual Coding workspace.
 - Parent/child relationships for elements inside Layers and ScrollLayers.
 - Persistent element values and visibility.
 - Multiline Script Editor backed by Geode 6.0.0 TextInput.
@@ -26,7 +27,7 @@ v0.6.13 — added draggable, snapping Visual Coding blocks with edit, delete, re
 ## Known limitations
 
 - The Script Editor runs Build.geode's small project-command language; it does not compile arbitrary C++ or Lua.
-- Visual Coding provides draggable command blocks that snap into a vertical sequence and synchronize with the Script Editor. Supported commands are `set`, `rename`, `visible`, and `redirect`.
+- Visual Coding provides draggable command blocks that snap into a vertical sequence and synchronize with the Script Editor. The Button pressed event block is currently a saved event declaration; event-trigger execution is not yet implemented.
 - Preview uses native Cocos/Geode nodes where available; Popup and Slider are lightweight visual approximations, not full modal/control implementations.
 - `redirect` changes the active editor screen and loads that screen's saved elements; it is not yet a runtime scene router for exported mods.
 - Sprite browsing, full event execution, a complete Export Manager, project packaging into a new .geode, and cancellable update UI still require implementation.

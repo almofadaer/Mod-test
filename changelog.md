@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.14
+- Added Zoom In/Zoom Out controls using Geometry Dash sprite frames.
+- Made empty Visual Coding workspace space draggable for panning, in addition to dragging blocks.
+- Added a `Button pressed` event declaration block to the Visual Coding palette.
+- Updated Visual Coding command validation to accept event declarations.
+
+
 ## v0.6.13
 - Replaced the click-to-add Visual Coding palette with draggable blocks that snap into a vertical command stack.
 - Added block editing, deletion, reordering, and Script Editor synchronization.

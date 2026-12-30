@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.13",
+  "version": "v0.6.14",
   "developer": "almofadaer",
-  "description": "Build.geode adds a drag-and-snap Visual Coding editor alongside project screens and layered preview tools.",
+  "description": "Build.geode adds a zoomable, pannable Visual Coding workspace with button-pressed event blocks.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }
