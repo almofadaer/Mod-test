@@ -1,3 +1,9 @@
+## v0.6.19
+
+- Fixed Boolean checkbox callback handling so the toggler's visual state is not toggled twice.
+- Stopped adding Visual Coding Boolean/Object block creation to the element Undo history when no element data changes.
+- Updated update-check and package-download User-Agent strings to use the installed mod version instead of a stale hard-coded version.
+
 ## v0.6.18
 
 - Fixed the Alpha's UI Pack API include path to match the dependency package layout (the exported `include/` directory is flattened in `build/geode-deps/<mod-id>`).

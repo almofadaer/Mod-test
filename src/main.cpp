@@ -1259,13 +1259,14 @@ public:
     }
 
     void onFieldBooleanToggle(CCObject*) {
+        // CCMenuItemToggler updates its own visual state before invoking the
+        // callback. Only update the model here; toggling it again would undo
+        // the visual change and make the checkbox appear stuck.
         m_fieldBoolean = !m_fieldBoolean;
-        if (m_fieldBoolToggle) m_fieldBoolToggle->toggle(m_fieldBoolean);
     }
 
     void onSaveBooleanField(CCObject*) {
         if (m_fieldTargetIndex >= 0 && static_cast<std::size_t>(m_fieldTargetIndex) < m_elements.size()) {
-            recordUndo();
             addVisualBlock("bool " + std::to_string(m_fieldTargetIndex) + (m_fieldBoolean ? " true" : " false"));
         }
         onCancelFieldPicker(nullptr);
@@ -1313,7 +1314,6 @@ public:
         if (m_fieldTargetIndex < 0 || source < 0 ||
             static_cast<std::size_t>(m_fieldTargetIndex) >= m_elements.size() ||
             static_cast<std::size_t>(source) >= m_elements.size()) return;
-        recordUndo();
         addVisualBlock("object " + std::to_string(m_fieldTargetIndex) + " " + std::to_string(source));
         onCancelFieldPicker(nullptr);
     }
@@ -1494,7 +1494,7 @@ public:
             "https://raw.githubusercontent.com/almofadaer/Mod-test/main/latest-version.txt";
         m_releaseTask.spawn(
             web::WebRequest()
-                .userAgent("Build.geode/0.6.6")
+                .userAgent(fmt::format("Build.geode/{}", Mod::get()->getVersion().toVString()))
                 .header("Accept", "text/plain")
                 .get(versionURL),
             [this](web::WebResponse response) {
