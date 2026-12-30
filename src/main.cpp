@@ -54,6 +54,7 @@ class BuildGeodeApp final : public CCLayer {
     CCLayer* m_dialog = nullptr;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
+    std::string legacyProjectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
     std::string scriptKey() const { return "bg_project_" + safeKey(m_project) + "_script"; }
     std::string screensKey() const { return "bg_project_" + safeKey(m_project) + "_screens"; }
 
@@ -138,6 +139,9 @@ class BuildGeodeApp final : public CCLayer {
     void loadElements() {
         m_elements.clear();
         auto data = Mod::get()->getSavedValue<std::vector<std::string>>(projectKey(), {});
+        // Migrate projects saved before Screen Manager existed.
+        if (data.empty() && m_activeScreen == "Main")
+            data = Mod::get()->getSavedValue<std::vector<std::string>>(legacyProjectKey(), {});
         for (auto const& line : data) {
             auto a = line.find('|');
             auto b = a == std::string::npos ? a : line.find('|', a + 1);
@@ -159,6 +163,7 @@ class BuildGeodeApp final : public CCLayer {
                 m_elements[i].parent == static_cast<int>(i)) m_elements[i].parent = -1;
         }
         m_selected = m_elements.empty() ? -1 : 0;
+        if (!data.empty()) saveElements();
     }
 
     void loadScreens() {
@@ -629,8 +634,13 @@ public:
     void onDelete(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) return;
         recordUndo();
-        m_elements.erase(m_elements.begin() + m_selected);
-        m_selected = m_elements.empty() ? -1 : std::min(m_selected, static_cast<int>(m_elements.size()) - 1);
+        auto removed = m_selected;
+        m_elements.erase(m_elements.begin() + removed);
+        for (auto& element : m_elements) {
+            if (element.parent == removed) element.parent = -1;
+            else if (element.parent > removed) --element.parent;
+        }
+        m_selected = m_elements.empty() ? -1 : std::min(removed, static_cast<int>(m_elements.size()) - 1);
         saveElements();
         showEditor();
     }
