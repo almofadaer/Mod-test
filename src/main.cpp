@@ -19,6 +19,10 @@ struct Element {
     std::string value;
     bool visible = true;
     int parent = -1;
+    float x = 18.f;
+    float y = 50.f;
+    float width = 112.f;
+    float height = 42.f;
 };
 
 std::string safeKey(std::string value) {
@@ -65,6 +69,13 @@ class BuildGeodeApp final : public CCLayer {
     int m_fieldTargetIndex = -1;
     bool m_fieldBoolean = false;
     CCMenuItemToggler* m_fieldBoolToggle = nullptr;
+    CCLayerColor* m_editorCanvas = nullptr;
+    std::vector<CCLayerColor*> m_editorNodes;
+    int m_editorDragIndex = -1;
+    int m_editorResizeHandle = -1;
+    CCPoint m_editorLastPoint = CCPointZero;
+    bool m_editorGestureMoved = false;
+    bool m_editorGestureRecorded = false;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
     std::string legacyProjectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
@@ -143,7 +154,7 @@ class BuildGeodeApp final : public CCLayer {
         if (m_project.empty()) return;
         std::vector<std::string> data;
         for (auto const& e : m_elements) {
-            data.push_back(e.type + "|" + e.name + "|" + e.value + "|" + (e.visible ? "1" : "0") + "|" + std::to_string(e.parent));
+            data.push_back(e.type + "|" + e.name + "|" + e.value + "|" + (e.visible ? "1" : "0") + "|" + std::to_string(e.parent) + "|" + fmt::format("{:.2f}|{:.2f}|{:.2f}|{:.2f}", e.x, e.y, e.width, e.height));
         }
         Mod::get()->setSavedValue(projectKey(), data);
         Mod::get()->saveData();
@@ -167,7 +178,13 @@ class BuildGeodeApp final : public CCLayer {
             auto d = line.find('|', c + 1);
             e.visible = line.substr(c + 1, d == std::string::npos ? d : d - c - 1) != "0";
             if (d != std::string::npos) {
-                try { e.parent = std::stoi(line.substr(d + 1)); } catch (...) { e.parent = -1; }
+                auto e2 = line.find('|', d + 1);
+                try { e.parent = std::stoi(line.substr(d + 1, e2 == std::string::npos ? e2 : e2 - d - 1)); } catch (...) { e.parent = -1; }
+                if (e2 != std::string::npos) {
+                    std::vector<float> geometry; std::stringstream values(line.substr(e2 + 1)); std::string part;
+                    while (std::getline(values, part, '|')) { try { geometry.push_back(std::stof(part)); } catch (...) { geometry.push_back(0.f); } }
+                    if (geometry.size() >= 4) { e.x=geometry[0]; e.y=geometry[1]; e.width=std::max(30.f,geometry[2]); e.height=std::max(22.f,geometry[3]); }
+                }
             }
             m_elements.push_back(e);
         }
@@ -200,6 +217,7 @@ class BuildGeodeApp final : public CCLayer {
         }
         m_scroll = nullptr;
         m_visualCanvas = nullptr;
+        m_editorCanvas = nullptr; m_editorNodes.clear(); m_editorDragIndex=-1; m_editorResizeHandle=-1;
         m_visualBlockNodes.clear();
         m_visualDragNode = nullptr;
     }
@@ -328,20 +346,20 @@ class BuildGeodeApp final : public CCLayer {
         float bodyY = 64.f, bodyH = win.height - 198.f;
         float leftW = win.width * .59f;
         auto canvas = card(m_pageRoot, 14, bodyY, leftW - 18.f, bodyH, {25, 48, 75, 255});
-        canvas->addChild(label("CANVAS / ELEMENTS", 14, bodyH - 20.f, .31f));
-        if (m_elements.empty()) {
-            canvas->addChild(label("Add an element using the toolbar above.", 18, bodyH * .52f, .31f));
-        } else {
-            auto rows = CCMenu::create();
-            rows->setPosition({leftW * .5f, bodyH - 52.f});
-            for (std::size_t i = 0; i < m_elements.size(); ++i) {
-                auto text = (static_cast<int>(i) == m_selected ? "> " : "") + m_elements[i].name;
-                if (!m_elements[i].visible) text += " [hidden]";
-                auto item = makeButton(text.c_str(), menu_selector(BuildGeodeApp::onSelect), static_cast<int>(i), .32f);
-                rows->addChild(item);
-                item->setPosition({0, -31.f * static_cast<float>(i)});
+        m_editorCanvas=canvas; m_editorNodes.clear();
+        canvas->addChild(label("CANVAS  •  drag to move, handles to resize",14,bodyH-20.f,.27f));
+        if(m_elements.empty()) canvas->addChild(label("Add an element using the toolbar above.",18,bodyH*.52f,.31f));
+        else for(std::size_t i=0;i<m_elements.size();++i){
+            auto const& e=m_elements[i];
+            auto node=CCLayerColor::create(e.visible?(e.type=="Button"?ccColor4B{65,105,155,255}:ccColor4B{42,76,108,255}):ccColor4B{65,65,75,170},e.width,e.height);
+            node->setPosition({e.x,e.y}); node->setTag(static_cast<int>(i)); canvas->addChild(node,static_cast<int>(i));
+            auto caption=CCLabelBMFont::create(e.value.c_str(),"goldFont.fnt"); caption->setPosition({e.width*.5f,e.height*.5f}); caption->setScale(.25f); caption->setColor({255,255,255}); node->addChild(caption);
+            auto name=CCLabelBMFont::create(e.name.c_str(),"goldFont.fnt"); name->setAnchorPoint({0.f,.5f}); name->setPosition({3.f,e.height-7.f}); name->setScale(.18f); name->setColor({220,230,245}); node->addChild(name);
+            m_editorNodes.push_back(node);
+            if(static_cast<int>(i)==m_selected){
+                const float hs=8.f; const CCPoint hp[8]={{0,0},{e.width*.5f,0},{e.width,0},{0,e.height*.5f},{e.width,e.height*.5f},{0,e.height},{e.width*.5f,e.height},{e.width,e.height}};
+                for(auto const& p:hp){auto h=CCLayerColor::create({245,220,105,255},hs,hs);h->setPosition({p.x-hs*.5f,p.y-hs*.5f});node->addChild(h,10);}
             }
-            canvas->addChild(rows);
         }
         float inspectorX = leftW + 4.f;
         float inspectorW = win.width - inspectorX - 14.f;
@@ -1426,52 +1444,56 @@ public:
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-        if (m_page != Page::VisualCode || !m_visualCanvas || !m_visualContent) return false;
-        auto point = m_visualContent->convertToNodeSpace(touch->getLocation());
-        for (auto* block : m_visualBlockNodes) {
-            if (block && CCRectMake(block->getPositionX(), block->getPositionY(), block->getContentSize().width, block->getContentSize().height).containsPoint(point)) {
-                m_visualDragNode = block;
-                m_visualDragOffset = block->getPosition() - point;
-                return true;
+        if(m_page==Page::Editor&&m_editorCanvas){
+            auto point=m_editorCanvas->convertToNodeSpace(touch->getLocation());
+            for(int i=static_cast<int>(m_editorNodes.size())-1;i>=0;--i){
+                auto* node=m_editorNodes[static_cast<std::size_t>(i)]; if(!node)continue;
+                if(!CCRectMake(node->getPositionX(),node->getPositionY(),node->getContentSize().width,node->getContentSize().height).containsPoint(point))continue;
+                auto local=node->convertToNodeSpace(touch->getLocation()); int chosen=-1;
+                float w=node->getContentSize().width,h=node->getContentSize().height;
+                const CCPoint hp[8]={{0,0},{w*.5f,0},{w,0},{0,h*.5f},{w,h*.5f},{0,h},{w*.5f,h},{w,h}};
+                for(int k=0;k<8;k++)if(ccpDistance(local,hp[k])<=12.f){chosen=k;break;}
+                m_selected=i; m_editorDragIndex=i; m_editorLastPoint=point; m_editorGestureMoved=false; m_editorGestureRecorded=false;
+                showEditor(); m_editorDragIndex=i; m_editorResizeHandle=chosen; return true;
             }
+            return false;
         }
-        // Let Alpha's AdvancedScrollLayer handle gestures that begin on empty
-        // workspace space (including horizontal/vertical panning and inertia).
+        if(m_page!=Page::VisualCode||!m_visualCanvas||!m_visualContent)return false;
+        auto point=m_visualContent->convertToNodeSpace(touch->getLocation());
+        for(auto* block:m_visualBlockNodes)if(block&&CCRectMake(block->getPositionX(),block->getPositionY(),block->getContentSize().width,block->getContentSize().height).containsPoint(point)){m_visualDragNode=block;m_visualDragOffset=block->getPosition()-point;return true;}
         return false;
     }
-
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
-        if (!m_visualDragNode || !m_visualContent) return;
-        auto point = m_visualContent->convertToNodeSpace(touch->getLocation());
-        auto size = m_visualContent->getContentSize();
-        auto width = m_visualDragNode->getContentSize().width;
-        auto x = std::max(0.f, std::min(size.width - width, point.x + m_visualDragOffset.x));
-        auto y = std::max(21.f, std::min(size.height - 21.f, point.y + m_visualDragOffset.y));
-        m_visualDragNode->setPosition({x, y});
-    }
-
-    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
-        if (!m_visualDragNode || !m_visualCanvas || !m_visualContent) return;
-        std::sort(m_visualBlockNodes.begin(), m_visualBlockNodes.end(),
-            [](CCLayerColor* a, CCLayerColor* b) { return a->getPositionY() > b->getPositionY(); });
-        std::vector<std::string> reordered;
-        for (std::size_t i = 0; i < m_visualBlockNodes.size(); ++i) {
-            auto* node = m_visualBlockNodes[i];
-            auto index = node->getTag();
-            if (index >= 0 && static_cast<std::size_t>(index) < m_visualBlocks.size())
-                reordered.push_back(m_visualBlocks[index]);
-            node->setPosition({12.f, m_visualContent->getContentSize().height - 34.f - 48.f * static_cast<float>(i) - 21.f});
-            node->setTag(static_cast<int>(i));
+        if(m_page==Page::Editor&&m_editorCanvas&&m_editorDragIndex>=0&&static_cast<std::size_t>(m_editorDragIndex)<m_editorNodes.size()){
+            auto point=m_editorCanvas->convertToNodeSpace(touch->getLocation()); auto* node=m_editorNodes[static_cast<std::size_t>(m_editorDragIndex)]; auto delta=point-m_editorLastPoint;
+            if(ccpDistance(point,m_editorLastPoint)>1.f)m_editorGestureMoved=true;
+            if(m_editorGestureMoved){
+                if(!m_editorGestureRecorded){recordUndo();m_editorGestureRecorded=true;}
+                auto& e=m_elements[static_cast<std::size_t>(m_editorDragIndex)]; float x=e.x,y=e.y,w=e.width,h=e.height; int k=m_editorResizeHandle;
+                if(k<0){x+=delta.x;y+=delta.y;}else{
+                    if(k==0||k==3||k==5){x+=delta.x;w-=delta.x;} if(k==2||k==4||k==7)w+=delta.x;
+                    if(k==0||k==1||k==2){y+=delta.y;h-=delta.y;} if(k==5||k==6||k==7)h+=delta.y;
+                    if(w<30.f){x-=30.f-w;w=30.f;} if(h<22.f){y-=22.f-h;h=22.f;}
+                }
+                auto cw=m_editorCanvas->getContentSize().width,ch=m_editorCanvas->getContentSize().height;
+                e.x=std::max(0.f,std::min(x,cw-30.f));e.y=std::max(0.f,std::min(y,ch-22.f));
+                e.width=std::max(30.f,std::min(w,cw-e.x));e.height=std::max(22.f,std::min(h,ch-e.y));
+                node->setPosition({e.x,e.y});node->setContentSize({e.width,e.height});
+            }
+            m_editorLastPoint=point;return;
         }
-        m_visualBlocks = std::move(reordered);
-        m_visualDragNode = nullptr;
-        saveVisualCode();
-        refreshVisualCode();
+        if(!m_visualDragNode||!m_visualContent)return;
+        auto point=m_visualContent->convertToNodeSpace(touch->getLocation());auto size=m_visualContent->getContentSize();auto width=m_visualDragNode->getContentSize().width;
+        auto x=std::max(0.f,std::min(size.width-width,point.x+m_visualDragOffset.x));auto y=std::max(21.f,std::min(size.height-21.f,point.y+m_visualDragOffset.y));m_visualDragNode->setPosition({x,y});
     }
-
-    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {
-        m_visualDragNode = nullptr;
+    void ccTouchEnded(CCTouch* touch, CCEvent* event) override {
+        if(m_page==Page::Editor&&m_editorDragIndex>=0){if(m_editorGestureMoved)saveElements();m_editorDragIndex=-1;m_editorResizeHandle=-1;showEditor();return;}
+        if(!m_visualDragNode||!m_visualCanvas||!m_visualContent)return;
+        std::sort(m_visualBlockNodes.begin(),m_visualBlockNodes.end(),[](CCLayerColor*a,CCLayerColor*b){return a->getPositionY()>b->getPositionY();});
+        std::vector<std::string> reordered;for(std::size_t i=0;i<m_visualBlockNodes.size();++i){auto*node=m_visualBlockNodes[i];auto index=node->getTag();if(index>=0&&static_cast<std::size_t>(index)<m_visualBlocks.size())reordered.push_back(m_visualBlocks[index]);node->setPosition({12.f,m_visualContent->getContentSize().height-34.f-48.f*static_cast<float>(i)-21.f});node->setTag(static_cast<int>(i));}
+        m_visualBlocks=std::move(reordered);m_visualDragNode=nullptr;saveVisualCode();refreshVisualCode();
     }
+    void ccTouchCancelled(CCTouch* touch, CCEvent* event) override {m_visualDragNode=nullptr;m_editorDragIndex=-1;m_editorResizeHandle=-1;}
 
     void onUndo(CCObject*) {
         if (m_undoStack.empty()) {
@@ -1578,7 +1600,7 @@ public:
 
                 m_packageTask.spawn(
                     web::WebRequest()
-                        .userAgent("Build.geode/0.6.6")
+                        .userAgent(fmt::format("Build.geode/{}", Mod::get()->getVersion().toVString()))
                         .header("Accept", "application/octet-stream")
                         .get(downloadURL),
                     [this, tag, expectedAsset](web::WebResponse package) {

@@ -41,3 +41,10 @@ v0.6.21 — Scratch-inspired block connectors and a wider Visual Coding workspac
 - Sprite browsing, a full Export Manager, project packaging into a new .geode, and cancellable update UI still require implementation.
 - Undo/Redo history is session-only.
 - A successful release build is not proof of in-game runtime behavior; test it in Geometry Dash.
+
+
+## v0.6.22
+- Replaced the Visual Editor's vertical element list with a spatial canvas.
+- Added persisted X/Y position and width/height, with default geometry for existing projects.
+- Added direct canvas selection, dragging, and eight resize handles for the selected element.
+- Updated the package download User-Agent to use the installed mod version.
