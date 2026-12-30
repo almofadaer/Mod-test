@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.19 — hardened Visual Coding Boolean toggles, Undo history behavior, and update request identification.
+v0.6.20 — fixed object picker buttons so they receive touch input and button feedback.
 
 ## Included in this version
 
@@ -14,7 +14,7 @@ v0.6.19 — hardened Visual Coding Boolean toggles, Undo history behavior, and u
 - Per-project Screen Manager with create, rename, delete, and active-screen switching.
 - `redirect SCREEN` script command.
 - Visual Coding split into Actions and Events palettes; Button pressed event handlers execute their following commands in Preview.
-- Boolean field blocks use a checkbox/toggler; object field blocks open a compact scrollable picker listing elements on the current screen.
+- Boolean field blocks use a checkbox/toggler; object field blocks open a compact scrollable picker listing elements on the current screen, with working selectable menu buttons.
 - Alpha's UI Pack `AdvancedScrollLayer` powers the Visual Coding workspace with clipped two-axis panning, inertia, and zoom.
 - Zoom controls adjust the AdvancedScrollLayer zoom level.
 - Parent/child relationships for elements inside Layers and ScrollLayers.

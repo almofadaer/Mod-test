@@ -1,3 +1,8 @@
+## v0.6.20
+
+- Fixed the Visual Coding `+ Object` picker: object rows are now children of a `CCMenu`, so taps are dispatched and the standard button press feedback works.
+- Kept the object list inside the existing compact scrollable picker.
+
 ## v0.6.19
 
 - Fixed Boolean checkbox callback handling so the toggler's visual state is not toggled twice.

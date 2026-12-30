@@ -1297,10 +1297,16 @@ public:
         float rowH = 34.f;
         auto contentH = std::max(listH, rowH * static_cast<float>(m_elements.size()));
         list->m_contentLayer->setContentSize({panelW - 30.f, contentH});
+        // CCMenuItemSpriteExtra only receives touch input and press feedback
+        // when it is a child of a CCMenu. Adding items straight to the ScrollLayer's
+        // content layer made the rows look like buttons but left them non-interactive.
+        auto objectMenu = CCMenu::create();
+        objectMenu->setPosition({0.f, 0.f});
+        list->m_contentLayer->addChild(objectMenu);
         for (std::size_t i = 0; i < m_elements.size(); ++i) {
             auto item = makeButton(m_elements[i].name.c_str(), menu_selector(BuildGeodeApp::onChooseObjectField), static_cast<int>(i), .30f);
             item->setPosition({(panelW - 30.f) / 2.f, contentH - rowH * (static_cast<float>(i) + .5f)});
-            list->m_contentLayer->addChild(item);
+            objectMenu->addChild(item);
         }
         list->scrollToTop();
         auto cancel = CCMenu::createWithItem(makeButton("Cancel", menu_selector(BuildGeodeApp::onCancelFieldPicker), 0, .36f));
