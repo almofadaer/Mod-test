@@ -16,19 +16,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Prepare Geode mod icon (336x336)
+      - name: Generate valid Geode mod icon (336x336)
         run: |
           python3 -m pip install --user Pillow
           python3 - <<'PY'
-          from PIL import Image
-          path = "logo.png"
-          with Image.open(path) as source:
-              image = source.convert("RGBA")
-              if image.width != image.height:
-                  raise SystemExit(f"logo.png must be square, got {image.width}x{image.height}")
-              image = image.resize((336, 336), Image.Resampling.LANCZOS)
-              image.save(path, format="PNG", optimize=True)
-          print("Prepared logo.png at 336x336")
+          from PIL import Image, ImageDraw
+          image = Image.new("RGBA", (336, 336), (55, 12, 130, 255))
+          d = ImageDraw.Draw(image)
+          # Purple radial-style background and editor frame
+          d.ellipse((18, 18, 318, 318), fill=(92, 24, 190, 255), outline=(190, 120, 255, 255), width=8)
+          d.rounded_rectangle((48, 42, 288, 282), radius=24, fill=(30, 22, 74, 255), outline=(255, 255, 255, 255), width=9)
+          d.rounded_rectangle((58, 52, 278, 92), radius=12, fill=(255, 190, 0, 255), outline=(20, 12, 40, 255), width=6)
+          for x, color in [(76,(255,70,70,255)),(102,(255,225,60,255)),(128,(60,230,90,255))]:
+              d.ellipse((x,64,x+14,78), fill=color, outline=(20,12,40,255), width=2)
+          # Grid canvas
+          for x in range(80, 270, 38):
+              d.line((x, 105, x, 260), fill=(90,80,155,255), width=3)
+          for y in range(112, 262, 38):
+              d.line((66, y, 270, y), fill=(90,80,155,255), width=3)
+          d.rounded_rectangle((118, 145, 202, 229), radius=10, fill=(255,190,0,255), outline=(255,255,255,255), width=7)
+          # Connected coding blocks
+          d.rounded_rectangle((208, 122, 290, 160), radius=10, fill=(0,175,255,255), outline=(15,10,40,255), width=6)
+          d.rounded_rectangle((208, 172, 290, 210), radius=10, fill=(220,50,245,255), outline=(15,10,40,255), width=6)
+          d.rounded_rectangle((208, 222, 290, 260), radius=10, fill=(80,225,45,255), outline=(15,10,40,255), width=6)
+          image.save("logo.png", format="PNG", optimize=True)
+          print("Generated logo.png: 336x336 RGBA")
           PY
 
       - name: Build Geode mod
