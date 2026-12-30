@@ -9,7 +9,7 @@
     },
     "id": "almofadaer.mod-test",
     "name": "Build.geode",
-    "version": "v0.6.23",
+    "version": "v0.6.24",
     "developer": "almofadaer",
     "description": "Build.geode Visual Coding workspace powered by Alpha's UI Pack API.",
     "links": {
@@ -19,6 +19,14 @@
         "alphalaneous.alphas-ui-pack": {
             "version": ">=v1.5.1",
             "required": true
+        }
+    },
+    "settings": {
+        "github-token": {
+            "type": "string",
+            "name": "Token",
+            "default": "",
+            "description": "Token to export mods to Github. Be aware that:\nThe token NEVER comes together with the mod\nNever share it to anyone.\nMake sure you enabled: Read and write."
         }
     }
 }

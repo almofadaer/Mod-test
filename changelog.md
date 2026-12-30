@@ -1,3 +1,7 @@
+## v0.6.24
+
+- Added a `Token` string setting to the Geode mod settings with the requested export warning and Read and write permission reminder.
+
 ## v0.6.21
 
 - Redesigned Visual Coding blocks with Scratch-inspired top sockets and bottom connector tabs.

@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.23 — Canvas touch input enabled for selecting, dragging, and resizing elements.
+v0.6.24 — Added the GitHub Token setting for export authentication.
 
 ## Included in this version
 
@@ -54,3 +54,9 @@ v0.6.23 — Canvas touch input enabled for selecting, dragging, and resizing ele
 
 - Fixed the Visual Editor canvas not receiving touch events by enabling one-by-one touch handling on the Editor page.
 - Canvas taps can now reach element selection, drag, and resize-handle hit testing.
+
+
+## v0.6.24
+
+- Added the persistent `Token` string setting in the Geode mod settings, with the requested GitHub export warning and permission reminder.
+- The token is a local user setting and is not added to the repository or packaged mod files.
