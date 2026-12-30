@@ -709,7 +709,64 @@ public:
     void onPreview(CCObject*) { showPreview(); }
     void onPreviewElement(CCObject* sender) {
         auto index = sender ? sender->getTag() : -1;
-        if (index >= 0 && static_cast<std::size_t>(index) < m_elements.size()) {
+        if (index < 0 || static_cast<std::size_t>(index) >= m_elements.size()) return;
+        // A button press runs the commands immediately following its event
+        // declaration, stopping at the next event declaration.
+        std::istringstream scriptLines(m_script);
+        std::string line;
+        bool inHandler = false;
+        bool changed = false;
+        auto next = m_elements;
+        while (std::getline(scriptLines, line)) {
+            auto first = line.find_first_not_of(" \\t\\r");
+            if (first == std::string::npos) continue;
+            std::istringstream cmd(line.substr(first));
+            std::string op, kind;
+            cmd >> op;
+            if (op == "event") {
+                cmd >> kind;
+                int target = -1;
+                cmd >> target;
+                if (inHandler) break;
+                inHandler = (kind == "button_pressed" && target == index);
+                continue;
+            }
+            if (!inHandler || op == "#") continue;
+            if (op == "set" || op == "rename" || op == "visible") {
+                int target = -1;
+                cmd >> target;
+                if (!cmd || target < 0 || static_cast<std::size_t>(target) >= next.size()) continue;
+                std::string value;
+                std::getline(cmd, value);
+                auto start = value.find_first_not_of(" \\t");
+                if (start == std::string::npos) continue;
+                value = value.substr(start);
+                if (op == "set") next[target].value = value;
+                else if (op == "rename") next[target].name = value;
+                else if (value == "true" || value == "false") next[target].visible = value == "true";
+                changed = true;
+            } else if (op == "redirect") {
+                std::string destination;
+                std::getline(cmd, destination);
+                auto start = destination.find_first_not_of(" \\t");
+                if (start != std::string::npos) {
+                    destination = destination.substr(start);
+                    if (std::find(m_screens.begin(), m_screens.end(), destination) != m_screens.end()) {
+                        m_activeScreen = destination;
+                        saveScreens();
+                        loadElements();
+                        showPreview();
+                        return;
+                    }
+                }
+            }
+        }
+        if (changed) {
+            recordUndo();
+            m_elements = std::move(next);
+            saveElements();
+            showPreview();
+        } else {
             FLAlertLayer::create(m_elements[index].name.c_str(), m_elements[index].value.c_str(), "OK")->show();
         }
     }
@@ -1051,26 +1108,39 @@ public:
         auto panel = card(m_pageRoot, 12.f, 58.f, win.width - 24.f, win.height - 136.f, {25, 48, 75, 255});
         panel->addChild(label("BLOCK PALETTE", 12.f, win.height - 104.f, .27f));
         panel->addChild(label("WORKSPACE — drag blocks to reorder and snap", win.width * .31f, win.height - 104.f, .25f));
-        auto palette = card(panel, 8.f, 10.f, win.width * .26f, win.height - 170.f, {17, 34, 54, 255});
-        auto paletteMenu = CCMenu::create();
-        paletteMenu->addChild(makeButton("+ Set value", menu_selector(BuildGeodeApp::onBlockSet), 0, .34f));
-        paletteMenu->addChild(makeButton("+ Rename", menu_selector(BuildGeodeApp::onBlockRename), 0, .34f));
-        paletteMenu->addChild(makeButton("+ Show", menu_selector(BuildGeodeApp::onBlockShow), 0, .34f));
-        paletteMenu->addChild(makeButton("+ Hide", menu_selector(BuildGeodeApp::onBlockHide), 0, .34f));
-        paletteMenu->addChild(makeButton("+ Redirect", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .34f));
-        paletteMenu->addChild(makeButton("+ Button pressed", menu_selector(BuildGeodeApp::onBlockButtonPressed), 0, .31f));
-        paletteMenu->alignItemsVerticallyWithPadding(9.f);
-        paletteMenu->setPosition({palette->getContentSize().width / 2.f, palette->getContentSize().height / 2.f});
-        palette->addChild(paletteMenu);
+        float paletteW = win.width * .235f;
+        float workspaceX = win.width * .505f;
+        float workspaceW = win.width * .465f;
+        auto palette = card(panel, 8.f, 10.f, paletteW, win.height - 170.f, {17, 34, 54, 255});
+        palette->addChild(label("ACTIONS", 10.f, palette->getContentSize().height - 18.f, .25f));
+        auto actionMenu = CCMenu::create();
+        actionMenu->addChild(makeButton("+ Set value", menu_selector(BuildGeodeApp::onBlockSet), 0, .29f));
+        actionMenu->addChild(makeButton("+ Rename", menu_selector(BuildGeodeApp::onBlockRename), 0, .29f));
+        actionMenu->addChild(makeButton("+ Show", menu_selector(BuildGeodeApp::onBlockShow), 0, .29f));
+        actionMenu->addChild(makeButton("+ Hide", menu_selector(BuildGeodeApp::onBlockHide), 0, .29f));
+        actionMenu->addChild(makeButton("+ Redirect", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .29f));
+        actionMenu->alignItemsVerticallyWithPadding(8.f);
+        actionMenu->setPosition({paletteW / 2.f, palette->getContentSize().height * .48f});
+        palette->addChild(actionMenu);
 
-        m_visualCanvas = card(panel, win.width * .29f, 10.f, win.width * .68f, win.height - 170.f, {12, 25, 41, 255});
+        auto events = card(panel, win.width * .255f, 10.f, win.width * .235f, win.height - 170.f, {17, 34, 54, 255});
+        events->addChild(label("EVENTS", 10.f, events->getContentSize().height - 18.f, .25f));
+        auto eventMenu = CCMenu::create();
+        eventMenu->addChild(makeButton("+ Button pressed", menu_selector(BuildGeodeApp::onBlockButtonPressed), 0, .27f));
+        eventMenu->alignItemsVerticallyWithPadding(8.f);
+        eventMenu->setPosition({events->getContentSize().width / 2.f, events->getContentSize().height * .48f});
+        events->addChild(eventMenu);
+
+        m_visualCanvas = card(panel, workspaceX, 10.f, workspaceW, win.height - 170.f, {12, 25, 41, 255});
         m_visualZoom = 1.f;
         m_visualCanvas->setScale(m_visualZoom);
+        // Use guaranteed text buttons: the previous guessed frame names produced
+        // missing-texture sprites on some Geometry Dash atlases.
         auto zoomMenu = CCMenu::create();
-        zoomMenu->addChild(makeSpriteButton("zoomInBtn_001.png", "+", menu_selector(BuildGeodeApp::onVisualZoomIn), 0, .42f));
-        zoomMenu->addChild(makeSpriteButton("zoomOutBtn_001.png", "-", menu_selector(BuildGeodeApp::onVisualZoomOut), 0, .42f));
-        zoomMenu->alignItemsHorizontallyWithPadding(8.f);
-        zoomMenu->setPosition({m_visualCanvas->getContentSize().width - 42.f, m_visualCanvas->getContentSize().height - 18.f});
+        zoomMenu->addChild(makeButton("Zoom +", menu_selector(BuildGeodeApp::onVisualZoomIn), 0, .30f));
+        zoomMenu->addChild(makeButton("Zoom -", menu_selector(BuildGeodeApp::onVisualZoomOut), 0, .30f));
+        zoomMenu->alignItemsHorizontallyWithPadding(6.f);
+        zoomMenu->setPosition({m_visualCanvas->getContentSize().width - 55.f, m_visualCanvas->getContentSize().height - 18.f});
         panel->addChild(zoomMenu, 5);
         m_visualBlocks.clear();
         std::istringstream existing(m_script);

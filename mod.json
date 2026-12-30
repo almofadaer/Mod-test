@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.14",
+  "version": "v0.6.15",
   "developer": "almofadaer",
-  "description": "Build.geode adds a zoomable, pannable Visual Coding workspace with button-pressed event blocks.",
+  "description": "Build.geode with split Visual Coding action/event palettes and executable button-pressed handlers.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

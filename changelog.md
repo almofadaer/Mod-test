@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.15
+- Split Visual Coding into Actions (left) and Events (right) palettes.
+- Replaced unavailable guessed zoom sprite frames with reliable text zoom controls.
+- Added Preview execution for `event button_pressed INDEX` handlers and their following set/rename/visible/redirect commands.
+
+
 ## v0.6.14
 - Added Zoom In/Zoom Out controls using Geometry Dash sprite frames.
 - Made empty Visual Coding workspace space draggable for panning, in addition to dragging blocks.
