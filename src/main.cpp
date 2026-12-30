@@ -1178,7 +1178,7 @@ public:
         if (m_page != Page::VisualCode || !m_visualCanvas) return false;
         auto point = m_visualCanvas->convertToNodeSpace(touch->getLocation());
         for (auto* block : m_visualBlockNodes) {
-            if (block && block->getBoundingBox().containsPoint(point)) {
+            if (block && CCRectMake(block->getPositionX(), block->getPositionY(), block->getContentSize().width, block->getContentSize().height).containsPoint(point)) {
                 m_visualDragNode = block;
                 m_visualDragOffset = block->getPosition() - point;
                 return true;
