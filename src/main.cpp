@@ -68,6 +68,14 @@ class BuildGeodeApp final : public CCLayer {
         return item;
     }
 
+    CCMenuItemSpriteExtra* makeCloseButton() {
+        // Use Geometry Dash's standard red X close-button sprite instead of a text button.
+        auto sprite = CCSprite::createWithSpriteFrameName("GJ_closeBtn_001.png");
+        if (!sprite) return makeButton("X", menu_selector(BuildGeodeApp::onClose), 0, .42f);
+        sprite->setScale(.72f);
+        return CCMenuItemSpriteExtra::create(sprite, this, menu_selector(BuildGeodeApp::onClose));
+    }
+
     CCLabelBMFont* label(std::string const& text, float x, float y, float scale = .38f) {
         auto out = CCLabelBMFont::create(text.c_str(), "goldFont.fnt");
         out->setAnchorPoint({0.f, .5f});
@@ -133,7 +141,7 @@ class BuildGeodeApp final : public CCLayer {
         brand->setScale(.52f);
         h->addChild(brand);
         h->addChild(label(section, 25, 18, .30f));
-        auto closeMenu = CCMenu::createWithItem(makeButton("Close", menu_selector(BuildGeodeApp::onClose), 0, .42f));
+        auto closeMenu = CCMenu::createWithItem(makeCloseButton());
         closeMenu->setPosition({win.width - 58.f, 37.f});
         h->addChild(closeMenu);
         (void)subtitle;

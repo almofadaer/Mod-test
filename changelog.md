@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.8
+
+- Replaced the text-based Close button in the workspace header with Geometry Dash's standard X close-button sprite.
+
 ## v0.6.7
 
 - Fixed trimming of real newline characters in the latest-version marker.
@@ -11,15 +15,11 @@
 - Added a plain-text latest-version marker fetched from raw.githubusercontent.com.
 - Added clearer HTTP error details for version checks and release downloads.
 
-
 ## v0.6.5
 
 - Added a real multiline Script Editor using the Geode 6.0.0 TextInput API.
 - Added project-persistent script storage.
-- Added a small command runner with validation:
-  - set INDEX VALUE
-  - rename INDEX NAME
-  - visible INDEX true/false
+- Added a small command runner with validation.
 - Added session Undo/Redo for element changes.
 - Added the GitHub source link to mod metadata.
 
