@@ -16,6 +16,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Prepare Geode mod icon (336x336)
+        run: |
+          python3 -m pip install --user Pillow
+          python3 - <<'PY'
+          from PIL import Image
+          path = "logo.png"
+          with Image.open(path) as source:
+              image = source.convert("RGBA")
+              if image.width != image.height:
+                  raise SystemExit(f"logo.png must be square, got {image.width}x{image.height}")
+              image = image.resize((336, 336), Image.Resampling.LANCZOS)
+              image.save(path, format="PNG", optimize=True)
+          print("Prepared logo.png at 336x336")
+          PY
+
       - name: Build Geode mod
         id: build
         uses: geode-sdk/build-geode-mod@main
@@ -35,6 +50,30 @@ jobs:
           VERSIONED_FILE="$BUILD_DIR/almofadaer.mod-test-${VERSION}.geode"
           cp "$BUILD_FILE" "$VERSIONED_FILE"
           echo "file=$VERSIONED_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify packaged icon and metadata
+        env:
+          PACKAGE_FILE: ${{ steps.package.outputs.file }}
+        run: |
+          python3 - <<'PY'
+          import json, os, struct, zipfile
+          with zipfile.ZipFile(os.environ["PACKAGE_FILE"]) as archive:
+              names = set(archive.namelist())
+              if "logo.png" not in names:
+                  raise SystemExit("logo.png missing from .geode package")
+              logo = archive.read("logo.png")
+              if logo[:8] != b"\x89PNG\r\n\x1a\n":
+                  raise SystemExit("logo.png is not a valid PNG")
+              width, height = struct.unpack(">II", logo[16:24])
+              if (width, height) != (336, 336):
+                  raise SystemExit(f"Expected 336x336 logo, got {width}x{height}")
+              metadata = json.loads(archive.read("mod.json"))
+              if metadata.get("version") != "v0.6.37":
+                  raise SystemExit(f"Unexpected mod version: {metadata.get('version')}")
+              if "changelog.md" not in names:
+                  raise SystemExit("changelog.md missing from .geode package")
+          print("Verified: 336x336 logo, v0.6.37 metadata, changelog present")
+          PY
 
       - name: Upload .geode artifact
         uses: actions/upload-artifact@v4

@@ -1,3 +1,9 @@
+## v0.6.37
+
+- Resized the bundled Geode mod icon to 336×336 before packaging.
+- Added package verification to ensure the icon and changelog are present and the metadata version is correct.
+- Removed the separate “Current version” section from the README; version history remains here.
+
 ## v0.6.36
 
 - Restored the Geode version field to `6.2.0`, the exact value expected by the Geode 6.2.0 SDK. The SDK adds the leading `v` when validating the version.
