@@ -789,7 +789,7 @@ public:
         std::string payload="{\"project\":\""+jsonEscape(m_project)+"\",\"modName\":\""+jsonEscape(modName)+"\",\"author\":\""+jsonEscape(author)+"\",\"screen\":\""+jsonEscape(m_activeScreen)+"\",\"elements\":[";
         for(std::size_t i=0;i<m_elements.size();++i){auto const&e=m_elements[i];if(i)payload+=",";payload+="{\"type\":\""+jsonEscape(e.type)+"\",\"name\":\""+jsonEscape(e.name)+"\",\"value\":\""+jsonEscape(e.value)+"\",\"visible\":"+std::string(e.visible?"true":"false")+",\"x\":"+fmt::format("{:.2f}",e.x)+",\"y\":"+fmt::format("{:.2f}",e.y)+",\"width\":"+fmt::format("{:.2f}",e.width)+",\"height\":"+fmt::format("{:.2f}",e.height)+"}";}
         payload+="],\"script\":\""+jsonEscape(m_script)+"\"}";
-        auto headers=[&](web::WebRequest request){return request.userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json");};
+        auto agent=fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString()); auto headers=[token,agent](web::WebRequest request){return request.userAgent(agent).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json");};
         auto workflowText=std::string(R"BGEOF(name: Build exported Geode mod
 on:
   workflow_dispatch:
@@ -845,6 +845,7 @@ setup_geode_mod(${PROJECT_NAME})
                   f"{float(e.get('x',18)):.2f}f",f"{float(e.get('y',50)):.2f}f",f"{max(24,float(e.get('width',112))):.2f}f",f"{max(20,float(e.get('height',42))):.2f}f"] )+"},")
           arr="\n".join(items) if items else '    {"Text","Empty","No visible elements",true,20.f,20.f,160.f,36.f},'
           cpp = r'''#include <Geode/Geode.hpp>
+          #include <Geode/modify/MenuLayer.hpp>
           #include <algorithm>
           using namespace geode::prelude;
           namespace {
@@ -901,7 +902,7 @@ setup_geode_mod(${PROJECT_NAME})
               }
           };
           '''
-          cpp=cpp.replace("__ITEMS__",arr).replace("__TITLE__",data.get("modName","Exported Mod").replace('"','\\"')).replace("__BUTTON__",data.get("modName","Mod").replace('"',''))
+          cpp=cpp.replace("__ITEMS__",arr).replace('"__TITLE__"',cppstr(data.get("modName","Exported Mod"))).replace('"Open __BUTTON__"',cppstr("Open "+data.get("modName","Mod")))
           pathlib.Path("src/main.cpp").write_text(cpp,encoding="utf-8")
           print("Generated",mod_id,version,"with",len(items),"visible elements")
           PY

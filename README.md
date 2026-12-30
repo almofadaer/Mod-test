@@ -90,3 +90,7 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 
 ## v0.6.30
 - Fixed a WebRequest timeout type mismatch that blocked Android64 compilation.
+
+
+## v0.6.31
+- Fixed asynchronous export request captures and generated source includes/string escaping.

@@ -139,3 +139,7 @@
 
 ## v0.6.30
 - Fixed WebRequest timeout compilation error.
+
+
+## v0.6.31
+- Fixed asynchronous export request capture lifetime and generated C++ includes/string escaping.
