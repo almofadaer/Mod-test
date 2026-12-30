@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/Scrollbar.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <algorithm>
@@ -289,43 +290,74 @@ class BuildGeodeApp final : public CCLayer {
         float inspectorW = win.width - inspectorX - 14.f;
         auto inspector = card(m_pageRoot, inspectorX, bodyY, inspectorW, bodyH, {25, 48, 75, 255});
         inspector->addChild(label("INSPECTOR", 12, bodyH - 20.f, .31f));
+        // Keep the Inspector content inside a clipped, scrollable viewport. Its
+        // rows use the available width and shrink long labels before the action
+        // controls, while the scrollbar remains visible at the panel's edge.
+        float inspectorTop = bodyH - 42.f;
+        float inspectorBottom = 10.f;
+        float inspectorViewH = std::max(48.f, inspectorTop - inspectorBottom);
+        float inspectorViewW = std::max(48.f, inspectorW - 20.f);
+        auto inspectorScroll = geode::ScrollLayer::create({inspectorViewW, inspectorViewH});
+        inspectorScroll->setPosition({10.f + inspectorViewW / 2.f, inspectorBottom + inspectorViewH / 2.f});
+        inspectorScroll->setStealingTouches(true);
+        inspectorScroll->setCancelTouchLimit(8.f);
+        inspector->addChild(inspectorScroll);
+
+        constexpr float inspectorRowH = 34.f;
+        int inspectorRows = (m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size()) ? 5 : 1;
+        float inspectorContentH = std::max(inspectorViewH, inspectorRowH * static_cast<float>(inspectorRows) + 12.f);
+        inspectorScroll->m_contentLayer->setContentSize({inspectorViewW, inspectorContentH});
+        auto addInspectorLabel = [&](std::string const& value, float y, float maxWidth, float baseScale = .25f) {
+            auto text = label(value, 12.f, y, baseScale);
+            float actualWidth = text->getContentSize().width * text->getScale();
+            if (actualWidth > maxWidth && text->getContentSize().width > 0.f)
+                text->setScale(baseScale * maxWidth / actualWidth);
+            inspectorScroll->m_contentLayer->addChild(text);
+        };
+        auto addInspectorAction = [&](CCMenuItemSpriteExtra* item, float y) {
+            auto menu = CCMenu::createWithItem(item);
+            menu->setPosition({inspectorViewW - 18.f, y});
+            inspectorScroll->m_contentLayer->addChild(menu);
+        };
         if (m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size()) {
             auto const& e = m_elements[m_selected];
-            auto addRowAction = [&](CCMenuItemSpriteExtra* item, float y) {
-                auto menu = CCMenu::createWithItem(item);
-                menu->setPosition({inspectorW - 23.f, y});
-                inspector->addChild(menu);
-            };
-            inspector->addChild(label("TYPE: " + e.type, 12, bodyH - 54.f, .25f));
+            float rowY = [&](int row) { return inspectorContentH - 18.f - inspectorRowH * static_cast<float>(row); }(0);
+            float actionWidth = 40.f;
+            float textMax = std::max(18.f, inspectorViewW - actionWidth - 20.f);
 
-            auto nameText = label("NAME: " + e.name, 12, bodyH - 88.f, .23f);
-            auto nameMax = inspectorW - 62.f;
-            if (nameText->getContentSize().width * nameText->getScale() > nameMax)
-                nameText->setScale(nameMax / nameText->getContentSize().width);
-            inspector->addChild(nameText);
-            addRowAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditName), 0, .22f), bodyH - 88.f);
+            addInspectorLabel("TYPE: " + e.type, rowY, inspectorViewW - 24.f, .25f);
 
-            auto valueText = label("VALUE: " + e.value, 12, bodyH - 122.f, .23f);
-            if (valueText->getContentSize().width * valueText->getScale() > nameMax)
-                valueText->setScale(nameMax / valueText->getContentSize().width);
-            inspector->addChild(valueText);
-            addRowAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditValue), 0, .22f), bodyH - 122.f);
+            rowY = inspectorContentH - 18.f - inspectorRowH;
+            addInspectorLabel("NAME: " + e.name, rowY, textMax, .23f);
+            addInspectorAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditName), 0, .22f), rowY);
 
-            inspector->addChild(label("VISIBLE", 12, bodyH - 156.f, .25f));
+            rowY = inspectorContentH - 18.f - inspectorRowH * 2.f;
+            addInspectorLabel("VALUE: " + e.value, rowY, textMax, .23f);
+            addInspectorAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditValue), 0, .22f), rowY);
+
+            rowY = inspectorContentH - 18.f - inspectorRowH * 3.f;
+            addInspectorLabel("VISIBLE", rowY, textMax, .25f);
             auto visibleToggle = makeVisibleToggle(e.visible);
             if (visibleToggle) {
                 auto toggleMenu = CCMenu::createWithItem(visibleToggle);
-                toggleMenu->setPosition({inspectorW - 23.f, bodyH - 156.f});
-                inspector->addChild(toggleMenu);
+                toggleMenu->setPosition({inspectorViewW - 18.f, rowY});
+                inspectorScroll->m_contentLayer->addChild(toggleMenu);
             } else {
-                addRowAction(makeButton(e.visible ? "ON" : "OFF", menu_selector(BuildGeodeApp::onToggle), 0, .30f), bodyH - 156.f);
+                addInspectorAction(makeButton(e.visible ? "ON" : "OFF", menu_selector(BuildGeodeApp::onToggle), 0, .30f), rowY);
             }
 
-            inspector->addChild(label("DELETE ELEMENT", 12, bodyH - 190.f, .23f));
-            addRowAction(makeSpriteButton("GJ_trashBtn_001.png", "Del", menu_selector(BuildGeodeApp::onDelete), 0, .36f), bodyH - 190.f);
+            rowY = inspectorContentH - 18.f - inspectorRowH * 4.f;
+            addInspectorLabel("DELETE ELEMENT", rowY, textMax, .23f);
+            addInspectorAction(makeSpriteButton("GJ_trashBtn_001.png", "Del", menu_selector(BuildGeodeApp::onDelete), 0, .36f), rowY);
         } else {
-            inspector->addChild(label("Select an element", 12, bodyH - 58.f, .29f));
+            addInspectorLabel("Select an element", inspectorContentH - 24.f, inspectorViewW - 24.f, .29f);
         }
+        auto inspectorBar = geode::Scrollbar::create(inspectorScroll, geode::Scrollbar::Style::GDScrollbar);
+        if (inspectorBar) {
+            inspectorBar->setPosition({inspectorW - 8.f, inspectorBottom + inspectorViewH / 2.f});
+            inspector->addChild(inspectorBar, 5);
+        }
+        inspectorScroll->scrollToTop();
         auto bottom = CCMenu::create();
         bottom->addChild(makeSpriteButton("GJ_undoBtn_001.png", "Undo", menu_selector(BuildGeodeApp::onUndo), 0, .62f));
         bottom->addChild(makeSpriteButton("GJ_redoBtn_001.png", "Redo", menu_selector(BuildGeodeApp::onRedo), 0, .62f));

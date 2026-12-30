@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.10
+
+- Rebuilt the Inspector content as a clipped scrollable area.
+- Resized long property labels to the available panel width so text and action buttons stay inside.
+- Restored a visible Geometry Dash scrollbar for the Inspector.
+
+
 ## v0.6.9
 
 - Replaced Undo and Redo text controls with Geometry Dash's native undo/redo sprites.

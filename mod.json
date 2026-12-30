@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.9",
+  "version": "v0.6.10",
   "developer": "almofadaer",
-  "description": "Build.geode editor with native Geometry Dash UI sprites.",
+  "description": "Build.geode with responsive scrollable Inspector layout.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

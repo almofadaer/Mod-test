@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.9 — added native Geometry Dash sprites to editor actions and aligned Inspector controls beside their properties.
+v0.6.10 — made the Inspector responsive and restored its scrollbar.
 
 ## Included in this version
 
@@ -14,6 +14,7 @@ v0.6.9 — added native Geometry Dash sprites to editor actions and aligned Insp
 - Persistent element values and visibility.
 - Multiline Script Editor backed by Geode 6.0.0 TextInput.
 - Project script persistence and command validation.
+- Responsive, clipped Inspector with a visible scrollbar and controls kept inside the panel.
 - Session Undo/Redo.
 - Live Preview.
 - Install Latest version marker and release download.
