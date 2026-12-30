@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.33 — Rebuilt Preview to use the Visual Editor canvas coordinates and element dimensions.
+v0.6.34 — Added the Build.geode icon to the packaged mod.
 
 ## Included in this version
 
@@ -25,6 +25,7 @@ v0.6.33 — Rebuilt Preview to use the Visual Editor canvas coordinates and elem
 - Session Undo/Redo.
 - Live Preview.
 - Install Latest version marker and release download.
+- Bundled `logo.png` icon, shown in the Geode mod interface.
 
 ## Dependencies
 
@@ -42,66 +43,124 @@ v0.6.33 — Rebuilt Preview to use the Visual Editor canvas coordinates and elem
 - Undo/Redo history is session-only.
 - A successful release build is not proof of in-game runtime behavior; test it in Geometry Dash.
 
+## v0.6.34
 
-## v0.6.22
-- Replaced the Visual Editor's vertical element list with a spatial canvas.
-- Added persisted X/Y position and width/height, with default geometry for existing projects.
-- Added direct canvas selection, dragging, and eight resize handles for the selected element.
-- Updated the package download User-Agent to use the installed mod version.
-
-
-## v0.6.23
-
-- Fixed the Visual Editor canvas not receiving touch events by enabling one-by-one touch handling on the Editor page.
-- Canvas taps can now reach element selection, drag, and resize-handle hit testing.
-
-
-## v0.6.24
-
-- Added the persistent `Token` string setting in the Geode mod settings, with the requested GitHub export warning and permission reminder.
-- The token is a local user setting and is not added to the repository or packaged mod files.
-
-
-## v0.6.25
-- Added an Export button to the Visual Editor.
-- Added Mod name, Mod author, GitHub Repository, and Sync to GitHub fields.
-- Reads the local Token setting, uploads the current project manifest, then dispatches the target repository's `build.yml` workflow.
-- The token is sent in HTTPS Authorization headers and is not written to exported project files.
-- The target repository workflow must consume the manifest and build the `.geode`; a successful dispatch is not proof of a completed build.
-
-
-## v0.6.26
-- Complete remote Export flow: install the destination repository's build workflow, upload the current project's manifest, dispatch the workflow, generate a Geode project, compile an Android64 `.geode`, upload the artifact, and publish a release.
-- The generated mod currently exports the active screen's visible elements as positioned UI nodes. Script execution and advanced widget interactions are not yet translated into native runtime behavior.
-
-
-## v0.6.27
-- Corrected generated workflow expressions and Geode CMake project setup for exported Android64 mods.
-- Generated mods now add a Geometry Dash bottom-menu button to open the exported screen layout.
-
-
-## v0.6.28
-- Fixed the generated export project's Geode CMake setup.
-
-
-## v0.6.29
-- Corrected generated CMakeLists.txt using a complete Geode SDK project setup.
-
-
-## v0.6.30
-- Fixed a WebRequest timeout type mismatch that blocked Android64 compilation.
-
-
-## v0.6.31
-- Fixed asynchronous export request captures and generated source includes/string escaping.
-
-
-## v0.6.32
-- Moved Export into the always-visible bottom Editor toolbar and made the action more prominent.
-
+- Added the 256×256 `logo.png` icon to the repository root so Geode packages it with the mod and displays it in the mod interface.
 
 ## v0.6.33
 
 - Rebuilt Preview around the same logical canvas coordinate space used by the Visual Editor.
 - Preserved each visible element's saved X/Y position and width/height, scaling the canvas uniformly to fit the Preview panel instead of laying elements out as a vertical list.
-- Kept parent-child placement relative to parent containers and sized preview controls from their saved element bounds.
+- Kept parent-child placement relative to parent containers.
+
+## v0.6.32
+
+- Moved Export into the always-visible bottom Editor toolbar and made the action more prominent.
+
+## v0.6.31
+
+- Fixed asynchronous export request captures and generated C++ source includes/string escaping.
+
+## v0.6.30
+
+- Fixed a WebRequest timeout type mismatch that blocked Android64 compilation.
+
+## v0.6.29
+
+- Corrected CMakeLists generation in the remote export workflow.
+
+## v0.6.28
+
+- Fixed the generated export project's Geode CMake setup.
+
+## v0.6.27
+
+- Corrected generated workflow expressions and Geode CMake project setup.
+
+## v0.6.26
+
+- Added remote export workflow generation and dispatch for Android64 builds. Generated exports currently cover visible elements on the active screen only.
+
+## v0.6.25
+
+- Added the Editor Export dialog and GitHub manifest upload.
+
+## v0.6.24
+
+- Added the persistent `Token` setting in Geode mod settings.
+
+## v0.6.23
+
+- Enabled one-by-one touch handling on the Visual Editor page.
+
+## v0.6.22
+
+- Replaced the Visual Editor's vertical element list with a spatial canvas and saved geometry.
+
+## v0.6.21
+
+- Redesigned Visual Coding blocks with Scratch-inspired sockets and connector tabs.
+
+## v0.6.20
+
+- Fixed the Visual Coding object picker menu buttons.
+
+## v0.6.19
+
+- Fixed Boolean toggler callback handling, Undo history behavior, and dynamic User-Agent versioning.
+
+## v0.6.18
+
+- Fixed the Alpha's UI Pack API include path and enabled AdvancedScrollLayer integration.
+
+## v0.6.17
+
+- Added Alpha's UI Pack v1.5.1 dependency and AdvancedScrollLayer workspace integration.
+
+## v0.6.16
+
+- Added Boolean and Object Visual Coding blocks.
+
+## v0.6.15
+
+- Split Visual Coding palettes and added Preview execution for button-pressed event handlers.
+
+## v0.6.14
+
+- Added Visual Coding zoom controls, workspace panning, and Button pressed event declaration.
+
+## v0.6.13
+
+- Added draggable Visual Coding blocks and fixed Screen Manager migration issues.
+
+## v0.6.12
+
+- Added Screen Manager, redirect command, Script Editor help, and initial Visual Coding palette.
+
+## v0.6.11
+
+- Added per-element Preview layers and Scroller support.
+
+## v0.6.10
+
+- Made Inspector responsive and scrollable with a visible scrollbar.
+
+## v0.6.9
+
+- Added native sprite controls for Undo, Redo, visibility, editing, deleting, Preview, Script Editor, and Back.
+
+## v0.6.8
+
+- Added the Geometry Dash close-button sprite.
+
+## v0.6.7
+
+- Fixed latest-version tag parsing.
+
+## v0.6.6
+
+- Improved update checks and release downloads.
+
+## v0.6.5
+
+- Added multiline Script Editor, project-persistent scripts, command validation, Undo/Redo, and source metadata.
