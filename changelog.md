@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.12
+- Added a per-project Screen Manager with create, rename, delete, and screen switching.
+- Added the `redirect SCREEN` script command.
+- Added Script Editor help popup with command syntax.
+- Added a Visual Coding block palette that writes to the same project script.
+- Added Layer elements, parent relationships, and type-specific Preview nodes for Button, Text, Popup, Toggle, Dropdown, Slider, and Scroller.
+
+
 ## v0.6.11
 - Preview now renders every visible element in its own layer.
 - Added a Scroller element rendered with Geode ScrollLayer.

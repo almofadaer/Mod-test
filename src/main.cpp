@@ -17,6 +17,7 @@ struct Element {
     std::string name;
     std::string value;
     bool visible = true;
+    int parent = -1;
 };
 
 std::string safeKey(std::string value) {
@@ -28,11 +29,16 @@ std::string safeKey(std::string value) {
 }
 
 class BuildGeodeApp final : public CCLayer {
-    enum class Page { Home, Editor, Preview, Create, Script };
+    enum class Page { Home, Editor, Preview, Create, Script, Screens, VisualCode };
     Page m_page = Page::Home;
     std::vector<std::string> m_projects;
     std::string m_project;
     std::vector<Element> m_elements;
+    std::vector<std::string> m_screens;
+    std::string m_activeScreen = "Main";
+    int m_screenSelection = 0;
+    geode::TextInput* m_screenInput = nullptr;
+    bool m_renamingScreen = false;
     std::vector<std::vector<Element>> m_undoStack;
     std::vector<std::vector<Element>> m_redoStack;
     std::string m_script;
@@ -47,8 +53,9 @@ class BuildGeodeApp final : public CCLayer {
     bool m_editingName = false;
     CCLayer* m_dialog = nullptr;
 
-    std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
+    std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
     std::string scriptKey() const { return "bg_project_" + safeKey(m_project) + "_script"; }
+    std::string screensKey() const { return "bg_project_" + safeKey(m_project) + "_screens"; }
 
     void saveScript() {
         if (m_project.empty()) return;
@@ -122,7 +129,7 @@ class BuildGeodeApp final : public CCLayer {
         if (m_project.empty()) return;
         std::vector<std::string> data;
         for (auto const& e : m_elements) {
-            data.push_back(e.type + "|" + e.name + "|" + e.value + "|" + (e.visible ? "1" : "0"));
+            data.push_back(e.type + "|" + e.name + "|" + e.value + "|" + (e.visible ? "1" : "0") + "|" + std::to_string(e.parent));
         }
         Mod::get()->setSavedValue(projectKey(), data);
         Mod::get()->saveData();
@@ -140,10 +147,32 @@ class BuildGeodeApp final : public CCLayer {
             e.type = line.substr(0, a);
             e.name = line.substr(a + 1, b - a - 1);
             e.value = line.substr(b + 1, c - b - 1);
-            e.visible = line.substr(c + 1) != "0";
+            auto d = line.find('|', c + 1);
+            e.visible = line.substr(c + 1, d == std::string::npos ? d : d - c - 1) != "0";
+            if (d != std::string::npos) {
+                try { e.parent = std::stoi(line.substr(d + 1)); } catch (...) { e.parent = -1; }
+            }
             m_elements.push_back(e);
         }
+        for (std::size_t i = 0; i < m_elements.size(); ++i) {
+            if (m_elements[i].parent < 0 || static_cast<std::size_t>(m_elements[i].parent) >= m_elements.size() ||
+                m_elements[i].parent == static_cast<int>(i)) m_elements[i].parent = -1;
+        }
         m_selected = m_elements.empty() ? -1 : 0;
+    }
+
+    void loadScreens() {
+        m_screens = Mod::get()->getSavedValue<std::vector<std::string>>(screensKey(), {"Main"});
+        if (m_screens.empty()) m_screens.push_back("Main");
+        if (std::find(m_screens.begin(), m_screens.end(), m_activeScreen) == m_screens.end())
+            m_activeScreen = m_screens.front();
+        Mod::get()->setSavedValue(screensKey(), m_screens);
+        Mod::get()->saveData();
+    }
+
+    void saveScreens() {
+        Mod::get()->setSavedValue(screensKey(), m_screens);
+        Mod::get()->saveData();
     }
 
     void clearPage() {
@@ -256,8 +285,14 @@ class BuildGeodeApp final : public CCLayer {
         addChild(m_pageRoot);
         card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
         header("VISUAL EDITOR", m_project.c_str());
+        auto screenLabel = label("SCREEN: " + m_activeScreen, 18.f, win.height - 99.f, .27f);
+        m_pageRoot->addChild(screenLabel);
+        auto screenMenu = CCMenu::createWithItem(makeButton("Screens", menu_selector(BuildGeodeApp::onScreens), 0, .32f));
+        screenMenu->setPosition({win.width - 62.f, win.height - 99.f});
+        m_pageRoot->addChild(screenMenu);
         auto toolbar = card(m_pageRoot, 14, win.height - 120.f, win.width - 28.f, 38.f, {25, 48, 75, 255});
         auto tools = CCMenu::create();
+        tools->addChild(makeButton("+ Layer", menu_selector(BuildGeodeApp::onAddLayer), 0, .34f));
         tools->addChild(makeButton("+ Button", menu_selector(BuildGeodeApp::onAddButton), 0, .34f));
         tools->addChild(makeButton("+ Text", menu_selector(BuildGeodeApp::onAddText), 0, .34f));
         tools->addChild(makeButton("+ Popup", menu_selector(BuildGeodeApp::onAddPopup), 0, .34f));
@@ -364,6 +399,7 @@ class BuildGeodeApp final : public CCLayer {
         bottom->addChild(makeSpriteButton("GJ_redoBtn_001.png", "Redo", menu_selector(BuildGeodeApp::onRedo), 0, .62f));
         bottom->addChild(makeSpriteButton("GJ_playBtn_001.png", "Preview", menu_selector(BuildGeodeApp::onPreview), 0, .34f));
         bottom->addChild(makeSpriteButton("GJ_editBtn_001.png", "Script", menu_selector(BuildGeodeApp::onScript), 0, .25f));
+        bottom->addChild(makeButton("Blocks", menu_selector(BuildGeodeApp::onVisualCoding), 0, .32f));
         bottom->addChild(makeSpriteButton("GJ_backBtn_001.png", "Back", menu_selector(BuildGeodeApp::onBackHome), 0, .28f));
         bottom->alignItemsHorizontallyWithPadding(20.f);
         bottom->setPosition({win.width / 2.f, 30.f});
@@ -392,7 +428,9 @@ class BuildGeodeApp final : public CCLayer {
         float rowGap = 54.f;
         float itemW = std::max(100.f, viewW - 42.f);
         int visibleIndex = 0;
-        for (auto const& e : m_elements) {
+        std::vector<CCNode*> previewNodes(m_elements.size(), nullptr);
+        for (std::size_t elementIndex = 0; elementIndex < m_elements.size(); ++elementIndex) {
+            auto const& e = m_elements[elementIndex];
             if (!e.visible) continue;
             float y = rowTop - rowGap * static_cast<float>(visibleIndex++);
             if (y < 56.f) break;
@@ -413,6 +451,7 @@ class BuildGeodeApp final : public CCLayer {
                 scrollNode->m_contentLayer->addChild(contentLabel);
                 auto hint = label("ScrollLayer", 10.f, contentH - 52.f, .23f);
                 scrollNode->m_contentLayer->addChild(hint);
+                previewNodes[elementIndex] = scrollNode;
                 view->addChild(scrollNode);
             } else {
                 auto elementLayer = CCLayer::create();
@@ -424,20 +463,63 @@ class BuildGeodeApp final : public CCLayer {
                 if (e.type == "Button") {
                     auto buttonSprite = ButtonSprite::create(e.value.c_str());
                     buttonSprite->setScale(.42f);
-                    buttonSprite->setPosition({itemW / 2.f, 21.f});
-                    elementLayer->addChild(buttonSprite);
-                } else {
-                    auto typeLabel = label(e.type, 10.f, 28.f, .24f);
-                    elementLayer->addChild(typeLabel);
-                    auto valueLabel = label(e.value, 10.f, 12.f, .27f);
-                    float maxValueWidth = itemW - 20.f;
-                    if (valueLabel->getContentSize().width * valueLabel->getScale() > maxValueWidth &&
-                        valueLabel->getContentSize().width > 0.f) {
-                        valueLabel->setScale(.27f * maxValueWidth / valueLabel->getContentSize().width);
-                    }
-                    elementLayer->addChild(valueLabel);
+                    auto button = CCMenuItemSpriteExtra::create(buttonSprite, this, menu_selector(BuildGeodeApp::onPreviewElement));
+                    button->setTag(static_cast<int>(elementIndex));
+                    auto menu = CCMenu::createWithItem(button);
+                    menu->setPosition({itemW / 2.f, 21.f});
+                    elementLayer->addChild(menu);
+                } else if (e.type == "Text") {
+                    auto textNode = CCLabelBMFont::create(e.value.c_str(), "goldFont.fnt");
+                    textNode->setPosition({itemW / 2.f, 21.f});
+                    textNode->setScale(.32f);
+                    elementLayer->addChild(textNode);
+                } else if (e.type == "Toggle") {
+                    auto off = ButtonSprite::create("OFF");
+                    auto on = ButtonSprite::create("ON");
+                    auto toggle = CCMenuItemToggler::create(off, on, this, menu_selector(BuildGeodeApp::onPreviewElement));
+                    toggle->setTag(static_cast<int>(elementIndex));
+                    auto menu = CCMenu::createWithItem(toggle);
+                    menu->setPosition({itemW / 2.f, 21.f});
+                    elementLayer->addChild(menu);
+                } else if (e.type == "Dropdown") {
+                    auto option = makeButton(e.value.c_str(), menu_selector(BuildGeodeApp::onPreviewElement), static_cast<int>(elementIndex), .34f);
+                    auto menu = CCMenu::createWithItem(option);
+                    menu->setPosition({itemW / 2.f, 21.f});
+                    elementLayer->addChild(menu);
+                } else if (e.type == "Popup") {
+                    auto popup = CCLayerColor::create({45, 70, 100, 255}, itemW - 20.f, 32.f);
+                    popup->setPosition({10.f, 5.f});
+                    auto popupText = label(e.value, 8.f, 16.f, .25f);
+                    popup->addChild(popupText);
+                    elementLayer->addChild(popup);
+                } else if (e.type == "Slider") {
+                    auto track = CCLayerColor::create({90, 110, 135, 255}, itemW - 40.f, 5.f);
+                    track->setPosition({20.f, 18.f});
+                    elementLayer->addChild(track);
+                    auto knob = CCLayerColor::create({240, 190, 70, 255}, 12.f, 18.f);
+                    float value = 50.f;
+                    try { value = std::stof(e.value); } catch (...) {}
+                    value = std::max(0.f, std::min(100.f, value));
+                    knob->setPosition({20.f + (itemW - 40.f) * value / 100.f - 6.f, 12.f});
+                    elementLayer->addChild(knob);
+                } else if (e.type == "Layer") {
+                    elementLayer->addChild(label("CCLayer", 10.f, 21.f, .25f));
                 }
-                view->addChild(elementLayer);
+                previewNodes[elementIndex] = elementLayer;
+                if (e.parent >= 0 && static_cast<std::size_t>(e.parent) < previewNodes.size() &&
+                    previewNodes[e.parent] && m_elements[e.parent].type == "Layer") {
+                    previewNodes[e.parent]->addChild(elementLayer);
+                    elementLayer->setPosition({12.f, 12.f});
+                } else if (e.parent >= 0 && static_cast<std::size_t>(e.parent) < previewNodes.size() &&
+                    previewNodes[e.parent] && m_elements[e.parent].type == "Scroller") {
+                    auto parentScroll = typeinfo_cast<geode::ScrollLayer*>(previewNodes[e.parent]);
+                    if (parentScroll) {
+                        parentScroll->m_contentLayer->addChild(elementLayer);
+                        elementLayer->setPosition({10.f, 20.f});
+                    } else view->addChild(elementLayer);
+                } else {
+                    view->addChild(elementLayer);
+                }
             }
         }
 
@@ -451,6 +533,9 @@ class BuildGeodeApp final : public CCLayer {
         e.type = type;
         e.name = std::string(type) + " " + std::to_string(m_elements.size() + 1);
         e.value = value;
+        if (m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size() &&
+            (m_elements[m_selected].type == "Layer" || m_elements[m_selected].type == "Scroller"))
+            e.parent = m_selected;
         recordUndo();
         m_elements.push_back(e);
         m_selected = static_cast<int>(m_elements.size()) - 1;
@@ -488,6 +573,9 @@ public:
         m_projects.push_back(name);
         saveProjects();
         m_project = name;
+        m_screens = {"Main"};
+        m_activeScreen = "Main";
+        saveScreens();
         m_elements.clear();
         m_script.clear();
         m_undoStack.clear();
@@ -500,12 +588,15 @@ public:
         auto index = static_cast<std::size_t>(sender->getTag());
         if (index >= m_projects.size()) return;
         m_project = m_projects[index];
+        m_activeScreen = "Main";
+        loadScreens();
         loadElements();
         m_script = Mod::get()->getSavedValue<std::string>(scriptKey(), "");
         m_undoStack.clear();
         m_redoStack.clear();
         showEditor();
     }
+    void onAddLayer(CCObject*) { addElement("Layer", "Layer"); }
     void onAddButton(CCObject*) { addElement("Button", "Button"); }
     void onAddText(CCObject*) { addElement("Text", "Your text"); }
     void onAddPopup(CCObject*) { addElement("Popup", "Popup title"); }
@@ -584,6 +675,12 @@ public:
         showEditor();
     }
     void onPreview(CCObject*) { showPreview(); }
+    void onPreviewElement(CCObject* sender) {
+        auto index = sender ? sender->getTag() : -1;
+        if (index >= 0 && static_cast<std::size_t>(index) < m_elements.size()) {
+            FLAlertLayer::create(m_elements[index].name.c_str(), m_elements[index].value.c_str(), "OK")->show();
+        }
+    }
     void onBackEditor(CCObject*) { showEditor(); }
     void onScript(CCObject*) {
         m_page = Page::Script;
@@ -595,6 +692,9 @@ public:
         header("SCRIPT EDITOR", m_project.c_str());
         auto panel = card(m_pageRoot, 18.f, 66.f, win.width - 36.f, win.height - 156.f, {12, 25, 41, 255});
         panel->addChild(label("PROJECT SCRIPT  •  one command per line", 14.f, win.height - 112.f, .28f));
+        auto help = CCMenu::createWithItem(makeButton("i", menu_selector(BuildGeodeApp::onScriptHelp), 0, .30f));
+        help->setPosition({win.width - 62.f, win.height - 112.f});
+        panel->addChild(help);
         m_scriptInput = geode::TextInput::createMultiline(
             {win.width - 66.f, win.height - 230.f}, "Write commands here..."
         );
@@ -603,7 +703,7 @@ public:
         m_scriptInput->setString(m_script);
         m_scriptInput->setPosition({(win.width - 36.f) / 2.f, (win.height - 156.f) / 2.f - 8.f});
         panel->addChild(m_scriptInput);
-        panel->addChild(label("Commands: set INDEX VALUE  |  rename INDEX NAME  |  visible INDEX true/false", 14.f, 18.f, .22f));
+        panel->addChild(label("Commands: set INDEX VALUE | rename INDEX NAME | visible INDEX true/false | redirect SCREEN", 14.f, 18.f, .20f));
         auto actions = CCMenu::create();
         actions->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onScriptSave), 0, .38f));
         actions->addChild(makeButton("Run", menu_selector(BuildGeodeApp::onScriptRun), 0, .38f));
@@ -612,6 +712,14 @@ public:
         actions->setPosition({win.width / 2.f, 32.f});
         m_pageRoot->addChild(actions);
         m_scriptInput->focus();
+    }
+
+    void onScriptHelp(CCObject*) {
+        FLAlertLayer::create(
+            "Script Editor Help",
+            "One command per line.\n\nset INDEX VALUE\nChanges an element value.\n\nrename INDEX NAME\nRenames an element.\n\nvisible INDEX true/false\nChanges visibility.\n\nredirect SCREEN\nSwitches the project to an existing screen.\n\nLines beginning with # are comments. INDEX starts at 0.",
+            "OK"
+        )->show();
     }
 
     void onScriptSave(CCObject*) {
@@ -642,6 +750,29 @@ public:
             std::istringstream commandLine(line.substr(first));
             std::string command;
             commandLine >> command;
+            if (command == "redirect") {
+                std::string destination;
+                std::getline(commandLine, destination);
+                auto start = destination.find_first_not_of(" \t");
+                if (start == std::string::npos) {
+                    FLAlertLayer::create("Script error", fmt::format("Missing screen name on line {}.", lineNumber), "OK")->show();
+                    return;
+                }
+                destination = destination.substr(start);
+                if (std::find(m_screens.begin(), m_screens.end(), destination) == m_screens.end()) {
+                    FLAlertLayer::create("Script error", fmt::format("Screen '{}' does not exist (line {}).", destination, lineNumber), "OK")->show();
+                    return;
+                }
+                m_script = code;
+                saveScript();
+                m_activeScreen = destination;
+                saveScreens();
+                loadElements();
+                m_scriptInput = nullptr;
+                showEditor();
+                FLAlertLayer::create("Redirect", fmt::format("Switched to screen '{}'.", destination), "OK")->show();
+                return;
+            }
             if (command == "set" || command == "rename" || command == "visible") {
                 int index = -1;
                 commandLine >> index;
@@ -683,6 +814,177 @@ public:
         showEditor();
         FLAlertLayer::create("Script executed", changed ? "The script ran and updated the project elements." : "The script is valid; no element changes were requested.", "OK")->show();
     }
+
+    void onScreens(CCObject*) {
+        m_page = Page::Screens;
+        clearPage();
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_pageRoot = CCLayer::create();
+        addChild(m_pageRoot);
+        card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
+        header("SCREEN MANAGER", m_project.c_str());
+        auto panel = card(m_pageRoot, win.width * .18f, 62.f, win.width * .64f, win.height - 160.f, {25, 48, 75, 255});
+        panel->addChild(label("PROJECT SCREENS (each screen has its own Layer)", 18.f, win.height - 122.f, .30f));
+        auto rows = CCMenu::create();
+        float y = win.height - 178.f;
+        for (std::size_t i = 0; i < m_screens.size(); ++i) {
+            auto caption = (m_screens[i] == m_activeScreen ? "[ACTIVE] " : "") + m_screens[i];
+            auto item = makeButton(caption.c_str(), menu_selector(BuildGeodeApp::onChooseScreen), static_cast<int>(i), .38f);
+            item->setPosition({0.f, -38.f * static_cast<float>(i)});
+            rows->addChild(item);
+        }
+        rows->setPosition({win.width * .50f, y});
+        panel->addChild(rows);
+        auto actions = CCMenu::create();
+        actions->addChild(makeButton("New", menu_selector(BuildGeodeApp::onNewScreen), 0, .38f));
+        actions->addChild(makeButton("Rename", menu_selector(BuildGeodeApp::onRenameScreen), 0, .38f));
+        actions->addChild(makeButton("Delete", menu_selector(BuildGeodeApp::onDeleteScreen), 0, .38f));
+        actions->addChild(makeButton("Back", menu_selector(BuildGeodeApp::onBackEditor), 0, .38f));
+        actions->alignItemsHorizontallyWithPadding(18.f);
+        actions->setPosition({win.width / 2.f, 92.f});
+        m_pageRoot->addChild(actions);
+    }
+
+    void onChooseScreen(CCObject* sender) {
+        auto index = sender->getTag();
+        if (index < 0 || static_cast<std::size_t>(index) >= m_screens.size()) return;
+        m_screenSelection = index;
+        saveElements();
+        m_activeScreen = m_screens[index];
+        saveScreens();
+        loadElements();
+        showEditor();
+    }
+
+    void onNewScreen(CCObject*) {
+        auto name = "Screen " + std::to_string(m_screens.size() + 1);
+        while (std::find(m_screens.begin(), m_screens.end(), name) != m_screens.end())
+            name = "Screen " + std::to_string(m_screens.size() + 2);
+        saveElements();
+        m_screens.push_back(name);
+        m_activeScreen = name;
+        saveScreens();
+        m_elements.clear();
+        m_selected = -1;
+        saveElements();
+        showEditor();
+    }
+
+    void openScreenNameEditor() {
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto layer = CCLayerColor::create({10, 20, 32, 245});
+        layer->setContentSize(win);
+        layer->setZOrder(100);
+        addChild(layer);
+        auto title = CCLabelBMFont::create("RENAME SCREEN", "bigFont.fnt");
+        title->setPosition({win.width / 2.f, win.height * .65f});
+        title->setScale(.48f);
+        layer->addChild(title);
+        m_screenInput = geode::TextInput::create(win.width * .55f, "Screen name");
+        m_screenInput->setPosition({win.width / 2.f, win.height * .52f});
+        m_screenInput->setMaxCharCount(32);
+        m_screenInput->setString(m_activeScreen);
+        layer->addChild(m_screenInput);
+        auto menu = CCMenu::create();
+        menu->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onSaveScreenName), 0, .42f));
+        menu->addChild(makeButton("Cancel", menu_selector(BuildGeodeApp::onCancelScreenName), 0, .42f));
+        menu->alignItemsHorizontallyWithPadding(20.f);
+        menu->setPosition({win.width / 2.f, win.height * .38f});
+        layer->addChild(menu);
+        m_dialog = layer;
+        m_screenInput->focus();
+    }
+
+    void onRenameScreen(CCObject*) { openScreenNameEditor(); }
+    void onSaveScreenName(CCObject*) {
+        if (!m_screenInput) return;
+        auto name = m_screenInput->getString();
+        if (name.empty() || (name != m_activeScreen && std::find(m_screens.begin(), m_screens.end(), name) != m_screens.end())) {
+            FLAlertLayer::create("Invalid screen name", "Use a non-empty name that is not already used.", "OK")->show();
+            return;
+        }
+        auto oldKey = projectKey();
+        m_screens[m_screenSelection < 0 ? 0 : std::min(m_screenSelection, static_cast<int>(m_screens.size()) - 1)] = name;
+        m_activeScreen = name;
+        saveScreens();
+        if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
+        m_screenInput = nullptr;
+        showEditor();
+    }
+    void onCancelScreenName(CCObject*) {
+        if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
+        m_screenInput = nullptr;
+        showScreens();
+    }
+    void onDeleteScreen(CCObject*) {
+        if (m_screens.size() <= 1) {
+            FLAlertLayer::create("Cannot delete", "A project must keep at least one screen.", "OK")->show();
+            return;
+        }
+        auto it = std::find(m_screens.begin(), m_screens.end(), m_activeScreen);
+        if (it != m_screens.end()) m_screens.erase(it);
+        m_activeScreen = m_screens.front();
+        saveScreens();
+        loadElements();
+        showEditor();
+    }
+
+    void onVisualCoding(CCObject*) {
+        m_page = Page::VisualCode;
+        clearPage();
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        m_pageRoot = CCLayer::create();
+        addChild(m_pageRoot);
+        card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
+        header("VISUAL CODING", m_project.c_str());
+        auto panel = card(m_pageRoot, win.width * .12f, 66.f, win.width * .76f, win.height - 156.f, {25, 48, 75, 255});
+        panel->addChild(label("CLICK A BLOCK TO ADD ITS SCRIPT COMMAND", 18.f, win.height - 112.f, .29f));
+        panel->addChild(label("Blocks write to the same script used by Script Editor.", 18.f, win.height - 142.f, .25f));
+        auto blocks = CCMenu::create();
+        blocks->addChild(makeButton("Set selected element value", menu_selector(BuildGeodeApp::onBlockSet), 0, .38f));
+        blocks->addChild(makeButton("Rename selected element", menu_selector(BuildGeodeApp::onBlockRename), 0, .38f));
+        blocks->addChild(makeButton("Show selected element", menu_selector(BuildGeodeApp::onBlockShow), 0, .38f));
+        blocks->addChild(makeButton("Hide selected element", menu_selector(BuildGeodeApp::onBlockHide), 0, .38f));
+        blocks->addChild(makeButton("Redirect to active screen", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .38f));
+        blocks->alignItemsVerticallyWithPadding(12.f);
+        blocks->setPosition({(win.width * .76f) / 2.f, (win.height - 156.f) * .52f});
+        panel->addChild(blocks);
+        auto back = CCMenu::createWithItem(makeButton("Back", menu_selector(BuildGeodeApp::onBackEditor), 0, .40f));
+        back->setPosition({win.width / 2.f, 32.f});
+        m_pageRoot->addChild(back);
+    }
+
+    void appendBlock(std::string const& command) {
+        if (!m_script.empty() && m_script.back() != '\n') m_script += "\n";
+        m_script += command;
+        saveScript();
+        onScript(nullptr);
+    }
+    void onBlockSet(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
+        }
+        appendBlock("set " + std::to_string(m_selected) + " " + m_elements[m_selected].value);
+    }
+    void onBlockRename(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
+        }
+        appendBlock("rename " + std::to_string(m_selected) + " " + m_elements[m_selected].name);
+    }
+    void onBlockShow(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
+        }
+        appendBlock("visible " + std::to_string(m_selected) + " true");
+    }
+    void onBlockHide(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select an element before adding this block.", "OK")->show(); return;
+        }
+        appendBlock("visible " + std::to_string(m_selected) + " false");
+    }
+    void onBlockRedirect(CCObject*) { appendBlock("redirect " + m_activeScreen); }
 
     void onUndo(CCObject*) {
         if (m_undoStack.empty()) {

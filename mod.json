@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.11",
+  "version": "v0.6.12",
   "developer": "almofadaer",
-  "description": "Build.geode preview renders each element in its own layer and Scroller elements as ScrollLayers.",
+  "description": "Build.geode adds project screens, redirect scripting, visual coding blocks, and layered preview elements.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

@@ -4,13 +4,17 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.10 — made the Inspector responsive and restored its scrollbar.
+v0.6.12 — added project screens, script help, Visual Coding blocks, and layered Preview elements.
 
 ## Included in this version
 
 - Dedicated full-screen workspace and project manager.
 - Persistent projects with a scrollable list and Edit action.
-- Visual elements: Button, Text, Popup, Toggle, Dropdown, and Slider.
+- Visual elements: Layer, Button, Text, Popup, Toggle, Dropdown, Slider, and Scroller.
+- Per-project Screen Manager with create, rename, delete, and active-screen switching.
+- `redirect SCREEN` script command.
+- Visual Coding block palette that writes commands into the same Script Editor script.
+- Parent/child relationships for elements inside Layers and ScrollLayers.
 - Persistent element values and visibility.
 - Multiline Script Editor backed by Geode 6.0.0 TextInput.
 - Project script persistence and command validation.
@@ -22,6 +26,9 @@ v0.6.10 — made the Inspector responsive and restored its scrollbar.
 ## Known limitations
 
 - The Script Editor runs Build.geode's small project-command language; it does not compile arbitrary C++ or Lua.
+- Visual Coding currently uses a click-to-add block palette, not freeform drag-and-snap Scratch blocks.
+- Preview uses native Cocos/Geode nodes where available; Popup and Slider are lightweight visual approximations, not full modal/control implementations.
+- `redirect` changes the active editor screen and loads that screen's saved elements; it is not yet a runtime scene router for exported mods.
 - Sprite browsing, full event execution, a complete Export Manager, project packaging into a new .geode, and cancellable update UI still require implementation.
 - Undo/Redo history is session-only.
 - UI sprite frames use Geometry Dash's built-in sprite sheet; text fallbacks remain when a frame is unavailable.
