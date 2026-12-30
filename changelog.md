@@ -1,3 +1,8 @@
+## v0.6.18
+
+- Fixed the Alpha's UI Pack API include path to match the dependency package layout (the exported `include/` directory is flattened in `build/geode-deps/<mod-id>`).
+- Kept Alpha's UI Pack v1.5.1 as a required dependency and retained the AdvancedScrollLayer workspace integration.
+
 # Changelog
 
 ## v0.6.17

@@ -9,9 +9,9 @@
     },
     "id": "almofadaer.mod-test",
     "name": "Build.geode",
-    "version": "v0.6.17",
+    "version": "v0.6.18",
     "developer": "almofadaer",
-    "description": "Build.geode Visual Coding workspace powered by Alpha's UI Pack.",
+    "description": "Build.geode Visual Coding workspace powered by Alpha's UI Pack API.",
     "links": {
         "source": "https://github.com/almofadaer/Mod-test"
     },

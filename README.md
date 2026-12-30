@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.17 — integrated Alpha's UI Pack for a clipped, pannable, zoomable Visual Coding workspace.
+v0.6.18 — fixed Alpha's UI Pack API header include path for a clipped, pannable, zoomable Visual Coding workspace.
 
 ## Included in this version
 
