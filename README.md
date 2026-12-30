@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.20 — fixed object picker buttons so they receive touch input and button feedback.
+v0.6.21 — Scratch-inspired block connectors and a wider Visual Coding workspace.
 
 ## Included in this version
 
@@ -34,7 +34,7 @@ v0.6.20 — fixed object picker buttons so they receive touch input and button f
 ## Known limitations
 
 - The Script Editor runs Build.geode's small project-command language; it does not compile arbitrary C++ or Lua.
-- Visual Coding provides draggable command blocks that snap into a vertical sequence and synchronize with the Script Editor.
+- Visual Coding provides draggable command blocks with Scratch-inspired top sockets and bottom connector tabs; the wider workspace supports panning, zoom, and vertical block sequencing, synchronized with the Script Editor.
 - Button pressed event handlers execute in Preview only; they are not exported as runtime event hooks in a generated standalone mod.
 - Preview uses native Cocos/Geode nodes where available; Popup and Slider are lightweight visual approximations, not full modal/control implementations.
 - `redirect` changes the active editor screen and loads that screen's saved elements; it is not yet a runtime scene router for exported mods.

@@ -1,3 +1,8 @@
+## v0.6.21
+
+- Redesigned Visual Coding blocks with Scratch-inspired top sockets and bottom connector tabs.
+- Widened the Visual Coding workspace by reducing the width of the Actions and Events palettes.
+
 ## v0.6.20
 
 - Fixed the Visual Coding `+ Object` picker: object rows are now children of a `CCMenu`, so taps are dispatched and the standard button press feedback works.

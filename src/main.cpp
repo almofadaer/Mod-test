@@ -1068,12 +1068,14 @@ public:
     CCLayerColor* createVisualBlock(std::string const& command, int index, float width) {
         auto block = CCLayerColor::create(visualBlockColor(command), width, 42.f);
         block->setTag(index);
-        auto tab = CCLayerColor::create({225, 225, 235, 255}, 34.f, 5.f);
-        tab->setPosition({16.f, 37.f});
-        block->addChild(tab);
-        auto socket = CCLayerColor::create({20, 35, 52, 255}, 34.f, 5.f);
-        socket->setPosition({16.f, 0.f});
-        block->addChild(socket);
+        // Scratch-style puzzle connectors: a dark top socket and a matching
+        // colored tab protruding from the bottom edge.
+        auto socket = CCLayerColor::create({25, 48, 75, 255}, 34.f, 7.f);
+        socket->setPosition({16.f, 35.f});
+        block->addChild(socket, 2);
+        auto tab = CCLayerColor::create(visualBlockColor(command), 34.f, 7.f);
+        tab->setPosition({16.f, -5.f});
+        block->addChild(tab, -1);
         auto textNode = label(visualBlockLabel(command), 12.f, 21.f, .27f);
         textNode->setColor({255, 255, 255});
         block->addChild(textNode);
@@ -1127,9 +1129,13 @@ public:
         auto panel = card(m_pageRoot, 12.f, 58.f, win.width - 24.f, win.height - 136.f, {25, 48, 75, 255});
         panel->addChild(label("BLOCK PALETTE", 12.f, win.height - 104.f, .27f));
         panel->addChild(label("WORKSPACE — drag blocks to reorder and snap", win.width * .31f, win.height - 104.f, .25f));
-        float paletteW = win.width * .235f;
-        float workspaceX = win.width * .505f;
-        float workspaceW = win.width * .465f;
+        // Narrower tool columns give the block workspace most of the panel.
+        float panelW = win.width - 24.f;
+        float paletteW = panelW * .16f;
+        float eventsX = panelW * .175f;
+        float eventsW = panelW * .16f;
+        float workspaceX = panelW * .345f;
+        float workspaceW = panelW * .645f;
         auto palette = card(panel, 8.f, 10.f, paletteW, win.height - 170.f, {17, 34, 54, 255});
         palette->addChild(label("ACTIONS", 10.f, palette->getContentSize().height - 18.f, .25f));
         auto actionMenu = CCMenu::create();
@@ -1144,7 +1150,7 @@ public:
         actionMenu->setPosition({paletteW / 2.f, palette->getContentSize().height * .48f});
         palette->addChild(actionMenu);
 
-        auto events = card(panel, win.width * .255f, 10.f, win.width * .235f, win.height - 170.f, {17, 34, 54, 255});
+        auto events = card(panel, eventsX, 10.f, eventsW, win.height - 170.f, {17, 34, 54, 255});
         events->addChild(label("EVENTS", 10.f, events->getContentSize().height - 18.f, .25f));
         auto eventMenu = CCMenu::create();
         eventMenu->addChild(makeButton("+ Button pressed", menu_selector(BuildGeodeApp::onBlockButtonPressed), 0, .27f));
