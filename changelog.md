@@ -122,3 +122,8 @@
 - Export now installs a reusable build-geode-export.yml workflow in the destination repository.
 - Uploads the current project manifest and dispatches the generated workflow.
 - The workflow generates a standalone Geode Android64 project, compiles its .geode, uploads an Actions artifact, and publishes a GitHub release.
+
+
+## v0.6.27
+- Fixed generated workflow expressions and Geode CMake configuration.
+- Generated mods expose a bottom-menu button to open the exported layout.

@@ -73,3 +73,8 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 ## v0.6.26
 - Complete remote Export flow: install the destination repository's build workflow, upload the current project's manifest, dispatch the workflow, generate a Geode project, compile an Android64 `.geode`, upload the artifact, and publish a release.
 - The generated mod currently exports the active screen's visible elements as positioned UI nodes. Script execution and advanced widget interactions are not yet translated into native runtime behavior.
+
+
+## v0.6.27
+- Corrected generated workflow expressions and Geode CMake project setup for exported Android64 mods.
+- Generated mods now add a Geometry Dash bottom-menu button to open the exported screen layout.
