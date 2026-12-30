@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.11
+- Preview now renders every visible element in its own layer.
+- Added a Scroller element rendered with Geode ScrollLayer.
+
 ## v0.6.10
 
 - Rebuilt the Inspector content as a clipped scrollable area.

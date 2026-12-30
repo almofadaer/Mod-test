@@ -264,6 +264,7 @@ class BuildGeodeApp final : public CCLayer {
         tools->addChild(makeButton("+ Toggle", menu_selector(BuildGeodeApp::onAddToggle), 0, .34f));
         tools->addChild(makeButton("+ Dropdown", menu_selector(BuildGeodeApp::onAddDropdown), 0, .34f));
         tools->addChild(makeButton("+ Slider", menu_selector(BuildGeodeApp::onAddSlider), 0, .34f));
+        tools->addChild(makeButton("+ Scroller", menu_selector(BuildGeodeApp::onAddScroller), 0, .34f));
         tools->alignItemsHorizontallyWithPadding(8.f);
         tools->setPosition({(win.width - 28.f) / 2.f, 19.f});
         toolbar->addChild(tools);
@@ -377,15 +378,69 @@ class BuildGeodeApp final : public CCLayer {
         addChild(m_pageRoot);
         card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
         header("PREVIEW", m_project.c_str());
-        auto view = card(m_pageRoot, win.width * .18f, 62.f, win.width * .64f, win.height - 160.f, {12, 25, 41, 255});
-        view->addChild(label(m_project, 18, win.height - 126.f, .40f));
-        float y = win.height - 164.f;
+
+        float viewX = win.width * .18f;
+        float viewY = 62.f;
+        float viewW = win.width * .64f;
+        float viewH = win.height - 160.f;
+        auto view = card(m_pageRoot, viewX, viewY, viewW, viewH, {12, 25, 41, 255});
+        view->addChild(label(m_project, 18, viewH - 24.f, .40f));
+
+        // Every preview item is represented by its own CCLayer. Scroller
+        // elements use Geode's ScrollLayer as their actual preview node.
+        float rowTop = viewH - 62.f;
+        float rowGap = 54.f;
+        float itemW = std::max(100.f, viewW - 42.f);
+        int visibleIndex = 0;
         for (auto const& e : m_elements) {
             if (!e.visible) continue;
-            view->addChild(label(e.type + ": " + e.value, 22, y, .30f));
-            y -= 30.f;
-            if (y < 82.f) break;
+            float y = rowTop - rowGap * static_cast<float>(visibleIndex++);
+            if (y < 56.f) break;
+
+            if (e.type == "Scroller") {
+                float scrollW = std::min(itemW, 230.f);
+                float scrollH = 42.f;
+                auto scrollNode = geode::ScrollLayer::create({scrollW, scrollH});
+                scrollNode->setPosition({viewW / 2.f, y});
+                scrollNode->setStealingTouches(true);
+                scrollNode->setCancelTouchLimit(8.f);
+                float contentH = 104.f;
+                scrollNode->m_contentLayer->setContentSize({scrollW, contentH});
+                auto contentBg = CCLayerColor::create({35, 64, 94, 255}, scrollW, contentH);
+                contentBg->setPosition({0.f, 0.f});
+                scrollNode->m_contentLayer->addChild(contentBg, -1);
+                auto contentLabel = label(e.value, 10.f, contentH - 22.f, .28f);
+                scrollNode->m_contentLayer->addChild(contentLabel);
+                auto hint = label("ScrollLayer", 10.f, contentH - 52.f, .23f);
+                scrollNode->m_contentLayer->addChild(hint);
+                view->addChild(scrollNode);
+            } else {
+                auto elementLayer = CCLayer::create();
+                elementLayer->setContentSize({itemW, 42.f});
+                elementLayer->setPosition({(viewW - itemW) / 2.f, y - 21.f});
+                auto bg = CCLayerColor::create({35, 64, 94, 255}, itemW, 42.f);
+                elementLayer->addChild(bg, -1);
+
+                if (e.type == "Button") {
+                    auto buttonSprite = ButtonSprite::create(e.value.c_str());
+                    buttonSprite->setScale(.42f);
+                    buttonSprite->setPosition({itemW / 2.f, 21.f});
+                    elementLayer->addChild(buttonSprite);
+                } else {
+                    auto typeLabel = label(e.type, 10.f, 28.f, .24f);
+                    elementLayer->addChild(typeLabel);
+                    auto valueLabel = label(e.value, 10.f, 12.f, .27f);
+                    float maxValueWidth = itemW - 20.f;
+                    if (valueLabel->getContentSize().width * valueLabel->getScale() > maxValueWidth &&
+                        valueLabel->getContentSize().width > 0.f) {
+                        valueLabel->setScale(.27f * maxValueWidth / valueLabel->getContentSize().width);
+                    }
+                    elementLayer->addChild(valueLabel);
+                }
+                view->addChild(elementLayer);
+            }
         }
+
         auto back = CCMenu::createWithItem(makeButton("Back to Editor", menu_selector(BuildGeodeApp::onBackEditor), 0, .46f));
         back->setPosition({win.width / 2.f, 30.f});
         m_pageRoot->addChild(back);
@@ -457,6 +512,7 @@ public:
     void onAddToggle(CCObject*) { addElement("Toggle", "On"); }
     void onAddDropdown(CCObject*) { addElement("Dropdown", "Option 1"); }
     void onAddSlider(CCObject*) { addElement("Slider", "50"); }
+    void onAddScroller(CCObject*) { addElement("Scroller", "Scrollable content"); }
     void onSelect(CCObject* sender) {
         auto index = sender->getTag();
         if (index < 0 || static_cast<std::size_t>(index) >= m_elements.size()) return;
