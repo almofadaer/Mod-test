@@ -1,10 +1,14 @@
+## v0.6.36
+
+- Restored the Geode version field to `6.2.0`, the exact value expected by the Geode 6.2.0 SDK. The SDK adds the leading `v` when validating the version.
+
 ## v0.6.35
 
-- Corrected the target Geode version metadata to the documented exact-version format, `v6.2.0`.
+- Attempted to normalize the Geode version metadata; the SDK validation showed that the leading `v` must not be included in `mod.json`.
 
 ## v0.6.34
 
-- Added the 256×256 `logo.png` icon to the mod package. Geode uses this root-level file as the in-game mod icon.
+- Added the 256×256 `logo.png` icon to the mod package.
 
 ## v0.6.33
 
@@ -13,9 +17,8 @@
 
 ## v0.6.24
 
-- Added a `Token` string setting to the Geode mod settings with the requested export warning and Read and write permission reminder.
+- Added a `Token` string setting to the Geode mod settings.
 
 ## v0.6.21
 
 - Redesigned Visual Coding blocks with Scratch-inspired top sockets and bottom connector tabs.
-- Widened the Visual Coding workspace by reducing the width of the Actions and Events palettes.

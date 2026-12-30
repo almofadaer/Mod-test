@@ -1,6 +1,6 @@
 {
     "$schema": "https://raw.githubusercontent.com/geode-sdk/geode/main/mod.schema.json",
-    "geode": "v6.2.0",
+    "geode": "6.2.0",
     "gd": {
         "android": "2.2091",
         "win": "2.209",
@@ -9,17 +9,12 @@
     },
     "id": "almofadaer.mod-test",
     "name": "Build.geode",
-    "version": "v0.6.35",
+    "version": "v0.6.36",
     "developer": "almofadaer",
     "description": "Build.geode Visual Coding workspace powered by Alpha's UI Pack API.",
-    "links": {
-        "source": "https://github.com/almofadaer/Mod-test"
-    },
+    "links": {"source": "https://github.com/almofadaer/Mod-test"},
     "dependencies": {
-        "alphalaneous.alphas-ui-pack": {
-            "version": ">=v1.5.1",
-            "required": true
-        }
+        "alphalaneous.alphas-ui-pack": {"version": ">=v1.5.1", "required": true}
     },
     "settings": {
         "github-token": {
