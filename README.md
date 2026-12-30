@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.6 — GitHub API-independent update check.
+v0.6.7 — fixed latest-version marker parsing.
 
 ## Included in this version
 

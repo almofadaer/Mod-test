@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.6",
+  "version": "v0.6.7",
   "developer": "almofadaer",
-  "description": "Build.geode with a multiline Script Editor and a GitHub API-independent update check.",
+  "description": "Build.geode with a multiline Script Editor and a fixed version-tag parsing for Install Latest.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

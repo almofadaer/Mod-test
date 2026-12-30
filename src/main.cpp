@@ -590,15 +590,22 @@ public:
                 }
 
                 auto tag = versionTextResult.unwrap();
-                auto first = tag.find_first_not_of(" \\t\\r\\n");
-                auto last = tag.find_last_not_of(" \\t\\r\\n");
+                // Trim actual whitespace (including CR/LF) from the raw text file.
+                auto first = tag.find_first_not_of(" \t\r\n");
+                auto last = tag.find_last_not_of(" \t\r\n");
                 if (first == std::string::npos) {
                     FLAlertLayer::create("Update check failed", "The latest version file is empty.", "OK")->show();
                     return;
                 }
                 tag = tag.substr(first, last - first + 1);
 
-                auto latestVersionResult = VersionInfo::parse(tag);
+                // Geode's VersionInfo parser expects the numeric semver without
+                // the Git tag's leading 'v'. Keep the original tag for release URLs.
+                auto versionString = tag;
+                if (!versionString.empty() && (versionString[0] == 'v' || versionString[0] == 'V')) {
+                    versionString.erase(0, 1);
+                }
+                auto latestVersionResult = VersionInfo::parse(versionString);
                 if (latestVersionResult.isErr()) {
                     FLAlertLayer::create(
                         "Update check failed",

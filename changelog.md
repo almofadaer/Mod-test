@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.7
+
+- Fixed trimming of real newline characters in the latest-version marker.
+- Parse the semantic version without the leading Git tag `v`, while preserving the tag for release download URLs.
+
 ## v0.6.6
 
 - Removed the unauthenticated GitHub Releases API call from Install Latest to avoid API rate-limit HTTP 403 responses.
