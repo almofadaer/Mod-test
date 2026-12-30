@@ -94,3 +94,7 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 
 ## v0.6.31
 - Fixed asynchronous export request captures and generated source includes/string escaping.
+
+
+## v0.6.32
+- Moved Export into the always-visible bottom Editor toolbar and made the action more prominent.

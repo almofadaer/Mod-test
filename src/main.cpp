@@ -351,8 +351,7 @@ class BuildGeodeApp final : public CCLayer {
         auto screenLabel = label("SCREEN: " + m_activeScreen, 18.f, win.height - 99.f, .27f);
         m_pageRoot->addChild(screenLabel);
         auto screenMenu = CCMenu::create();
-        screenMenu->addChild(makeButton("Screens", menu_selector(BuildGeodeApp::onScreens), 0, .32f));
-        screenMenu->addChild(makeButton("Export", menu_selector(BuildGeodeApp::onOpenExport), 0, .32f));
+        screenMenu->addChild(makeButton("Screens", menu_selector(BuildGeodeApp::onScreens), 0, .36f));
         screenMenu->alignItemsHorizontallyWithPadding(8.f);
         screenMenu->setPosition({win.width - 115.f, win.height - 99.f});
         m_pageRoot->addChild(screenMenu);
@@ -466,8 +465,10 @@ class BuildGeodeApp final : public CCLayer {
         bottom->addChild(makeSpriteButton("GJ_playBtn_001.png", "Preview", menu_selector(BuildGeodeApp::onPreview), 0, .34f));
         bottom->addChild(makeSpriteButton("GJ_editBtn_001.png", "Script", menu_selector(BuildGeodeApp::onScript), 0, .25f));
         bottom->addChild(makeButton("Blocks", menu_selector(BuildGeodeApp::onVisualCoding), 0, .32f));
+        // Keep Export in the always-visible bottom action bar, not in the small screen header.
+        bottom->addChild(makeButton("EXPORT", menu_selector(BuildGeodeApp::onOpenExport), 0, .42f));
         bottom->addChild(makeSpriteButton("GJ_backBtn_001.png", "Back", menu_selector(BuildGeodeApp::onBackHome), 0, .28f));
-        bottom->alignItemsHorizontallyWithPadding(20.f);
+        bottom->alignItemsHorizontallyWithPadding(13.f);
         bottom->setPosition({win.width / 2.f, 30.f});
         m_pageRoot->addChild(bottom);
         // The spatial editor owns one-by-one touches for canvas selection, dragging, and resizing.

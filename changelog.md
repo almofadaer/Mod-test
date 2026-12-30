@@ -143,3 +143,7 @@
 
 ## v0.6.31
 - Fixed asynchronous export request capture lifetime and generated C++ includes/string escaping.
+
+
+## v0.6.32
+- Moved Export into the always-visible bottom Editor toolbar and made the action more prominent.
