@@ -443,6 +443,9 @@ class BuildGeodeApp final : public CCLayer {
         bottom->alignItemsHorizontallyWithPadding(20.f);
         bottom->setPosition({win.width / 2.f, 30.f});
         m_pageRoot->addChild(bottom);
+        // The spatial editor owns one-by-one touches for canvas selection, dragging, and resizing.
+        setTouchEnabled(true);
+        setTouchMode(kCCTouchesOneByOne);
     }
 
     void showPreview() {

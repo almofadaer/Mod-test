@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.21 — Scratch-inspired block connectors and a wider Visual Coding workspace.
+v0.6.23 — Canvas touch input enabled for selecting, dragging, and resizing elements.
 
 ## Included in this version
 
@@ -48,3 +48,9 @@ v0.6.21 — Scratch-inspired block connectors and a wider Visual Coding workspac
 - Added persisted X/Y position and width/height, with default geometry for existing projects.
 - Added direct canvas selection, dragging, and eight resize handles for the selected element.
 - Updated the package download User-Agent to use the installed mod version.
+
+
+## v0.6.23
+
+- Fixed the Visual Editor canvas not receiving touch events by enabling one-by-one touch handling on the Editor page.
+- Canvas taps can now reach element selection, drag, and resize-handle hit testing.
