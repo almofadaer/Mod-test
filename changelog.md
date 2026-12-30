@@ -110,3 +110,9 @@
 
 - Improved latest-release version checks and package download handling.
 - Fixed the project list ScrollLayer positioning.
+
+
+## v0.6.25
+- Added Editor Export dialog and GitHub manifest upload.
+- Uses the local Token setting to request the target repository's build.yml workflow.
+- Documents target workflow requirements and permissions.

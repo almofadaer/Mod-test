@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.24 — Added the GitHub Token setting for export authentication.
+v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dispatch.
 
 ## Included in this version
 
@@ -38,7 +38,7 @@ v0.6.24 — Added the GitHub Token setting for export authentication.
 - Button pressed event handlers execute in Preview only; they are not exported as runtime event hooks in a generated standalone mod.
 - Preview uses native Cocos/Geode nodes where available; Popup and Slider are lightweight visual approximations, not full modal/control implementations.
 - `redirect` changes the active editor screen and loads that screen's saved elements; it is not yet a runtime scene router for exported mods.
-- Sprite browsing, a full Export Manager, project packaging into a new .geode, and cancellable update UI still require implementation.
+- Export uploads a project JSON manifest and dispatches `build.yml` in the selected repository. The target repository must provide a `workflow_dispatch` workflow that consumes `build-geode-export/*.json` and compiles/publishes the `.geode`; Build.geode does not itself compile arbitrary exported projects yet.
 - Undo/Redo history is session-only.
 - A successful release build is not proof of in-game runtime behavior; test it in Geometry Dash.
 
@@ -60,3 +60,11 @@ v0.6.24 — Added the GitHub Token setting for export authentication.
 
 - Added the persistent `Token` string setting in the Geode mod settings, with the requested GitHub export warning and permission reminder.
 - The token is a local user setting and is not added to the repository or packaged mod files.
+
+
+## v0.6.25
+- Added an Export button to the Visual Editor.
+- Added Mod name, Mod author, GitHub Repository, and Sync to GitHub fields.
+- Reads the local Token setting, uploads the current project manifest, then dispatches the target repository's `build.yml` workflow.
+- The token is sent in HTTPS Authorization headers and is not written to exported project files.
+- The target repository workflow must consume the manifest and build the `.geode`; a successful dispatch is not proof of a completed build.

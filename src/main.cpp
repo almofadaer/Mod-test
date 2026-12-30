@@ -25,6 +25,25 @@ struct Element {
     float height = 42.f;
 };
 
+std::string jsonEscape(std::string const& value) {
+    std::string out;
+    for (unsigned char c : value) {
+        if (c == '"' || c == '\\') { out.push_back('\\'); out.push_back(static_cast<char>(c)); }
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else if (c >= 0x20) out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+std::string base64Encode(std::string const& input) {
+    static constexpr char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out; int val = 0, bits = -6;
+    for (unsigned char c : input) { val = (val << 8) + c; bits += 8; while (bits >= 0) { out.push_back(table[(val >> bits) & 0x3F]); bits -= 6; } }
+    if (bits > -6) out.push_back(table[((val << 8) >> (bits + 8)) & 0x3F]);
+    while (out.size() % 4) out.push_back('=');
+    return out;
+}
 std::string safeKey(std::string value) {
     for (auto& c : value) {
         if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) c = '_';
@@ -53,6 +72,11 @@ class BuildGeodeApp final : public CCLayer {
     geode::ScrollLayer* m_scroll = nullptr;
     async::TaskHolder<web::WebResponse> m_releaseTask;
     async::TaskHolder<web::WebResponse> m_packageTask;
+    async::TaskHolder<web::WebResponse> m_exportTask;
+    geode::TextInput* m_exportName = nullptr;
+    geode::TextInput* m_exportAuthor = nullptr;
+    geode::TextInput* m_exportRepo = nullptr;
+    bool m_exportSync = true;
     geode::TextInput* m_nameInput = nullptr;
     geode::TextInput* m_valueInput = nullptr;
     bool m_editingName = false;
@@ -326,8 +350,11 @@ class BuildGeodeApp final : public CCLayer {
         header("VISUAL EDITOR", m_project.c_str());
         auto screenLabel = label("SCREEN: " + m_activeScreen, 18.f, win.height - 99.f, .27f);
         m_pageRoot->addChild(screenLabel);
-        auto screenMenu = CCMenu::createWithItem(makeButton("Screens", menu_selector(BuildGeodeApp::onScreens), 0, .32f));
-        screenMenu->setPosition({win.width - 62.f, win.height - 99.f});
+        auto screenMenu = CCMenu::create();
+        screenMenu->addChild(makeButton("Screens", menu_selector(BuildGeodeApp::onScreens), 0, .32f));
+        screenMenu->addChild(makeButton("Export", menu_selector(BuildGeodeApp::onOpenExport), 0, .32f));
+        screenMenu->alignItemsHorizontallyWithPadding(8.f);
+        screenMenu->setPosition({win.width - 115.f, win.height - 99.f});
         m_pageRoot->addChild(screenMenu);
         auto toolbar = card(m_pageRoot, 14, win.height - 120.f, win.width - 28.f, 38.f, {25, 48, 75, 255});
         auto tools = CCMenu::create();
@@ -729,6 +756,51 @@ public:
         m_valueInput = nullptr;
         m_editingName = false;
         showEditor();
+    }
+    void onOpenExport(CCObject*) {
+        if (m_project.empty()) { FLAlertLayer::create("Export", "Open a project before exporting it.", "OK")->show(); return; }
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto layer = CCLayerColor::create({10,20,32,245}); layer->setContentSize(win); layer->setZOrder(100); addChild(layer);
+        auto panel = card(layer, win.width*.12f, win.height*.12f, win.width*.76f, win.height*.76f, {25,48,75,255});
+        panel->addChild(label("EXPORT PROJECT",18,win.height*.76f-35.f,.42f));
+        panel->addChild(label("Mod name",18,win.height*.76f-83.f,.28f));
+        m_exportName=geode::TextInput::create(win.width*.60f,"Mod name"); m_exportName->setPosition({win.width*.38f,win.height*.76f-112.f}); m_exportName->setMaxCharCount(64); m_exportName->setString(m_project); panel->addChild(m_exportName);
+        panel->addChild(label("Mod author",18,win.height*.76f-151.f,.28f));
+        m_exportAuthor=geode::TextInput::create(win.width*.60f,"Mod author"); m_exportAuthor->setPosition({win.width*.38f,win.height*.76f-180.f}); m_exportAuthor->setMaxCharCount(64); panel->addChild(m_exportAuthor);
+        panel->addChild(label("GitHub Repository (owner/repo)",18,win.height*.76f-219.f,.28f));
+        m_exportRepo=geode::TextInput::create(win.width*.60f,"owner/repository"); m_exportRepo->setPosition({win.width*.38f,win.height*.76f-248.f}); m_exportRepo->setMaxCharCount(120); panel->addChild(m_exportRepo);
+        panel->addChild(label("Sync project files to GitHub",18,win.height*.76f-291.f,.28f));
+        auto off=CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png"); auto on=CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+        if(off&&on){off->setScale(.30f);on->setScale(.30f);auto sm=CCMenu::createWithItem(CCMenuItemToggler::create(off,on,this,menu_selector(BuildGeodeApp::onExportSyncToggle)));sm->setPosition({win.width*.72f,win.height*.76f-291.f});panel->addChild(sm);}
+        auto actions=CCMenu::create(); actions->addChild(makeButton("Cancel",menu_selector(BuildGeodeApp::onCancelExport),0,.44f)); actions->addChild(makeButton("Export",menu_selector(BuildGeodeApp::onExport),0,.44f)); actions->alignItemsHorizontallyWithPadding(24.f); actions->setPosition({win.width*.38f,win.height*.12f+34.f}); panel->addChild(actions);
+        m_dialog=layer;
+    }
+    void onExportSyncToggle(CCObject*) { m_exportSync=!m_exportSync; }
+    void onCancelExport(CCObject*) { if(m_dialog){m_dialog->removeFromParentAndCleanup(true);m_dialog=nullptr;} m_exportName=nullptr;m_exportAuthor=nullptr;m_exportRepo=nullptr; }
+    void onExport(CCObject*) {
+        if(!m_exportName||!m_exportAuthor||!m_exportRepo)return;
+        auto modName=m_exportName->getString(), author=m_exportAuthor->getString(), repo=m_exportRepo->getString();
+        auto slash=repo.find('/');
+        if(modName.empty()||author.empty()||slash==std::string::npos||slash==0||slash+1>=repo.size()||repo.find('/',slash+1)!=std::string::npos){FLAlertLayer::create("Export","Enter a mod name, author, and GitHub repository in owner/repo format.","OK")->show();return;}
+        if(!m_exportSync){FLAlertLayer::create("Export","Remote .geode builds require Sync to GitHub. Enable the checkbox and try again.","OK")->show();return;}
+        auto token=Mod::get()->getSettingValue<std::string>("github-token");
+        if(token.empty()){FLAlertLayer::create("GitHub Token required","Open Build.geode settings and enter your GitHub token. Never share it. It is sent only to api.github.com over HTTPS.","OK")->show();return;}
+        std::string payload="{\"project\":\""+jsonEscape(m_project)+"\",\"modName\":\""+jsonEscape(modName)+"\",\"author\":\""+jsonEscape(author)+"\",\"screen\":\""+jsonEscape(m_activeScreen)+"\",\"elements\":[";
+        for(std::size_t i=0;i<m_elements.size();++i){auto const&e=m_elements[i];if(i)payload+=",";payload+="{\"type\":\""+jsonEscape(e.type)+"\",\"name\":\""+jsonEscape(e.name)+"\",\"value\":\""+jsonEscape(e.value)+"\",\"visible\":"+std::string(e.visible?"true":"false")+",\"x\":"+fmt::format("{:.2f}",e.x)+",\"y\":"+fmt::format("{:.2f}",e.y)+",\"width\":"+fmt::format("{:.2f}",e.width)+",\"height\":"+fmt::format("{:.2f}",e.height)+"}";}
+        payload+="],\"script\":\""+jsonEscape(m_script)+"\"}";
+        auto path="build-geode-export/"+safeKey(m_project)+".json";
+        auto api="https://api.github.com/repos/"+repo+"/contents/"+path;
+        auto body="{\"message\":\"Build.geode export "+jsonEscape(m_project)+"\",\"content\":\""+base64Encode(payload)+"\"}";
+        FLAlertLayer::create("Export started","Uploading the project manifest, then requesting the target repository's build.yml workflow...","OK")->show();
+        auto request=web::WebRequest().userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").bodyString(body).timeout(std::chrono::seconds(45));
+        m_exportTask.spawn(request.put(api),[this,repo,token](web::WebResponse uploaded){
+            if(!uploaded.ok()){FLAlertLayer::create("GitHub upload failed",fmt::format("GitHub returned HTTP {}. Check repository access and Contents: Read and write permission.",uploaded.code()),"OK")->show();return;}
+            auto dispatch=web::WebRequest().userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").bodyString("{\"ref\":\"main\"}").timeout(std::chrono::seconds(45));
+            m_exportTask.spawn(dispatch.post("https://api.github.com/repos/"+repo+"/actions/workflows/build.yml/dispatches"),[this](web::WebResponse result){
+                if(!result.ok()){FLAlertLayer::create("Workflow dispatch failed",fmt::format("Manifest uploaded, but GitHub returned HTTP {}. The target repository needs build.yml with workflow_dispatch and Actions: Read and write permission.",result.code()),"OK")->show();return;}
+                FLAlertLayer::create("Export requested","Manifest uploaded to build-geode-export/ and build.yml was triggered. The target workflow must consume the manifest and compile/publish the .geode. Dispatch success does not confirm a package build.","OK")->show();
+            });
+        });
     }
     void onPreview(CCObject*) { showPreview(); }
     void onPreviewElement(CCObject* sender) {
