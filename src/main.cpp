@@ -474,13 +474,22 @@ class BuildGeodeApp final : public CCLayer {
                     textNode->setScale(.32f);
                     elementLayer->addChild(textNode);
                 } else if (e.type == "Toggle") {
-                    auto off = ButtonSprite::create("OFF");
-                    auto on = ButtonSprite::create("ON");
-                    auto toggle = CCMenuItemToggler::create(off, on, this, menu_selector(BuildGeodeApp::onPreviewElement));
-                    toggle->setTag(static_cast<int>(elementIndex));
-                    auto menu = CCMenu::createWithItem(toggle);
-                    menu->setPosition({itemW / 2.f, 21.f});
-                    elementLayer->addChild(menu);
+                    auto off = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+                    auto on = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+                    if (off && on) {
+                        off->setScale(.42f);
+                        on->setScale(.42f);
+                        auto toggle = CCMenuItemToggler::create(off, on, this, menu_selector(BuildGeodeApp::onPreviewElement));
+                        toggle->setTag(static_cast<int>(elementIndex));
+                        auto menu = CCMenu::createWithItem(toggle);
+                        menu->setPosition({itemW / 2.f, 21.f});
+                        elementLayer->addChild(menu);
+                    } else {
+                        auto fallback = makeButton(e.value.c_str(), menu_selector(BuildGeodeApp::onPreviewElement), static_cast<int>(elementIndex), .34f);
+                        auto menu = CCMenu::createWithItem(fallback);
+                        menu->setPosition({itemW / 2.f, 21.f});
+                        elementLayer->addChild(menu);
+                    }
                 } else if (e.type == "Dropdown") {
                     auto option = makeButton(e.value.c_str(), menu_selector(BuildGeodeApp::onPreviewElement), static_cast<int>(elementIndex), .34f);
                     auto menu = CCMenu::createWithItem(option);
@@ -823,6 +832,8 @@ public:
         addChild(m_pageRoot);
         card(m_pageRoot, 0, 0, win.width, win.height, {18, 36, 59, 255});
         header("SCREEN MANAGER", m_project.c_str());
+        auto activeIt = std::find(m_screens.begin(), m_screens.end(), m_activeScreen);
+        m_screenSelection = activeIt == m_screens.end() ? 0 : static_cast<int>(std::distance(m_screens.begin(), activeIt));
         auto panel = card(m_pageRoot, win.width * .18f, 62.f, win.width * .64f, win.height - 160.f, {25, 48, 75, 255});
         panel->addChild(label("PROJECT SCREENS (each screen has its own Layer)", 18.f, win.height - 122.f, .30f));
         auto rows = CCMenu::create();
@@ -903,9 +914,13 @@ public:
             FLAlertLayer::create("Invalid screen name", "Use a non-empty name that is not already used.", "OK")->show();
             return;
         }
+        saveElements();
         auto oldKey = projectKey();
-        m_screens[m_screenSelection < 0 ? 0 : std::min(m_screenSelection, static_cast<int>(m_screens.size()) - 1)] = name;
+        auto oldData = Mod::get()->getSavedValue<std::vector<std::string>>(oldKey, {});
+        auto screenIndex = m_screenSelection < 0 ? 0 : std::min(m_screenSelection, static_cast<int>(m_screens.size()) - 1);
+        m_screens[screenIndex] = name;
         m_activeScreen = name;
+        Mod::get()->setSavedValue(projectKey(), oldData);
         saveScreens();
         if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
         m_screenInput = nullptr;
