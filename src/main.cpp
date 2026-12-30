@@ -62,6 +62,9 @@ class BuildGeodeApp final : public CCLayer {
     bool m_visualPanning = false;
     CCPoint m_visualLastTouch = CCPointZero;
     float m_visualZoom = 1.f;
+    int m_fieldTargetIndex = -1;
+    bool m_fieldBoolean = false;
+    CCMenuItemToggler* m_fieldBoolToggle = nullptr;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_screen_" + safeKey(m_activeScreen) + "_elements"; }
     std::string legacyProjectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
@@ -732,10 +735,18 @@ public:
                 continue;
             }
             if (!inHandler || op == "#") continue;
-            if (op == "set" || op == "rename" || op == "visible") {
+            if (op == "set" || op == "rename" || op == "visible" || op == "bool" || op == "object") {
                 int target = -1;
                 cmd >> target;
                 if (!cmd || target < 0 || static_cast<std::size_t>(target) >= next.size()) continue;
+                if (op == "object") {
+                    int source = -1;
+                    cmd >> source;
+                    if (!cmd || source < 0 || static_cast<std::size_t>(source) >= next.size()) continue;
+                    next[target].value = "object:" + next[source].name;
+                    changed = true;
+                    continue;
+                }
                 std::string value;
                 std::getline(cmd, value);
                 auto start = value.find_first_not_of(" \\t");
@@ -743,7 +754,10 @@ public:
                 value = value.substr(start);
                 if (op == "set") next[target].value = value;
                 else if (op == "rename") next[target].name = value;
-                else if (value == "true" || value == "false") next[target].visible = value == "true";
+                else if (op == "bool") {
+                    if (value != "true" && value != "false") continue;
+                    next[target].value = value;
+                } else if (value == "true" || value == "false") next[target].visible = value == "true";
                 changed = true;
             } else if (op == "redirect") {
                 std::string destination;
@@ -1036,6 +1050,8 @@ public:
         if (op == "rename") return "RENAME  " + rest;
         if (op == "visible") return (rest.find("false") != std::string::npos ? "HIDE  " : "SHOW  ") + rest;
         if (op == "redirect") return "REDIRECT  " + rest;
+        if (op == "bool") return "BOOLEAN  " + rest;
+        if (op == "object") return "OBJECT  " + rest;
         if (!op.empty() && op[0] == '#') return command;
         return "SCRIPT  " + command;
     }
@@ -1044,6 +1060,8 @@ public:
         if (command.rfind("set ", 0) == 0 || command.rfind("rename ", 0) == 0) return {45, 125, 205, 255};
         if (command.rfind("visible ", 0) == 0) return {70, 165, 105, 255};
         if (command.rfind("redirect ", 0) == 0) return {155, 90, 195, 255};
+        if (command.rfind("bool ", 0) == 0) return {70, 165, 105, 255};
+        if (command.rfind("object ", 0) == 0) return {205, 135, 55, 255};
         return {100, 110, 125, 255};
     }
 
@@ -1119,6 +1137,8 @@ public:
         actionMenu->addChild(makeButton("+ Show", menu_selector(BuildGeodeApp::onBlockShow), 0, .29f));
         actionMenu->addChild(makeButton("+ Hide", menu_selector(BuildGeodeApp::onBlockHide), 0, .29f));
         actionMenu->addChild(makeButton("+ Redirect", menu_selector(BuildGeodeApp::onBlockRedirect), 0, .29f));
+        actionMenu->addChild(makeButton("+ Boolean", menu_selector(BuildGeodeApp::onBlockBoolean), 0, .29f));
+        actionMenu->addChild(makeButton("+ Object", menu_selector(BuildGeodeApp::onBlockObject), 0, .29f));
         actionMenu->alignItemsVerticallyWithPadding(8.f);
         actionMenu->setPosition({paletteW / 2.f, palette->getContentSize().height * .48f});
         palette->addChild(actionMenu);
@@ -1188,6 +1208,111 @@ public:
     }
     void onBlockRedirect(CCObject*) { addVisualBlock("redirect " + m_activeScreen); }
 
+    void onBlockBoolean(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select the element that will receive the Boolean value.", "OK")->show();
+            return;
+        }
+        m_fieldTargetIndex = m_selected;
+        m_fieldBoolean = m_elements[m_selected].value == "true";
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto overlay = CCLayerColor::create({0, 0, 0, 150});
+        overlay->setContentSize(win);
+        overlay->setZOrder(120);
+        addChild(overlay);
+        auto panelW = std::min(win.width * .72f, 330.f);
+        auto panelH = std::min(win.height * .38f, 190.f);
+        auto panel = card(overlay, (win.width - panelW) / 2.f, (win.height - panelH) / 2.f, panelW, panelH, {25, 48, 75, 255});
+        panel->addChild(label("BOOLEAN FIELD", 16.f, panelH - 30.f, .34f));
+        panel->addChild(label(m_elements[m_selected].name, 16.f, panelH - 62.f, .28f));
+        auto offSprite = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+        auto onSprite = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+        if (offSprite && onSprite) {
+            offSprite->setScale(.42f);
+            onSprite->setScale(.42f);
+            m_fieldBoolToggle = CCMenuItemToggler::create(offSprite, onSprite, this, menu_selector(BuildGeodeApp::onFieldBooleanToggle));
+            m_fieldBoolToggle->toggle(m_fieldBoolean);
+            auto toggleMenu = CCMenu::createWithItem(m_fieldBoolToggle);
+            toggleMenu->setPosition({panelW * .5f, panelH * .52f});
+            panel->addChild(toggleMenu);
+        } else {
+            panel->addChild(label(m_fieldBoolean ? "TRUE" : "FALSE", panelW * .5f - 18.f, panelH * .52f, .30f));
+        }
+        auto menu = CCMenu::create();
+        menu->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onSaveBooleanField), 0, .38f));
+        menu->addChild(makeButton("Cancel", menu_selector(BuildGeodeApp::onCancelFieldPicker), 0, .38f));
+        menu->alignItemsHorizontallyWithPadding(18.f);
+        menu->setPosition({panelW * .5f, 28.f});
+        panel->addChild(menu);
+        m_dialog = overlay;
+    }
+
+    void onFieldBooleanToggle(CCObject*) {
+        m_fieldBoolean = !m_fieldBoolean;
+        if (m_fieldBoolToggle) m_fieldBoolToggle->toggle(m_fieldBoolean);
+    }
+
+    void onSaveBooleanField(CCObject*) {
+        if (m_fieldTargetIndex >= 0 && static_cast<std::size_t>(m_fieldTargetIndex) < m_elements.size()) {
+            recordUndo();
+            addVisualBlock("bool " + std::to_string(m_fieldTargetIndex) + (m_fieldBoolean ? " true" : " false"));
+        }
+        onCancelFieldPicker(nullptr);
+    }
+
+    void onBlockObject(CCObject*) {
+        if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) {
+            FLAlertLayer::create("Select an element", "Select the element that will receive the object reference.", "OK")->show();
+            return;
+        }
+        m_fieldTargetIndex = m_selected;
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto overlay = CCLayerColor::create({0, 0, 0, 150});
+        overlay->setContentSize(win);
+        overlay->setZOrder(120);
+        addChild(overlay);
+        auto panelW = std::min(win.width * .78f, 360.f);
+        auto panelH = std::min(win.height * .62f, 300.f);
+        auto panel = card(overlay, (win.width - panelW) / 2.f, (win.height - panelH) / 2.f, panelW, panelH, {25, 48, 75, 255});
+        panel->addChild(label("SELECT OBJECT", 16.f, panelH - 28.f, .34f));
+        panel->addChild(label("For: " + m_elements[m_selected].name, 16.f, panelH - 55.f, .25f));
+        auto listH = panelH - 100.f;
+        auto list = geode::ScrollLayer::create({panelW - 24.f, listH});
+        list->setPosition({panelW / 2.f, 54.f + listH / 2.f});
+        list->setStealingTouches(true);
+        list->setCancelTouchLimit(6.f);
+        panel->addChild(list);
+        float rowH = 34.f;
+        auto contentH = std::max(listH, rowH * static_cast<float>(m_elements.size()));
+        list->m_contentLayer->setContentSize({panelW - 30.f, contentH});
+        for (std::size_t i = 0; i < m_elements.size(); ++i) {
+            auto item = makeButton(m_elements[i].name.c_str(), menu_selector(BuildGeodeApp::onChooseObjectField), static_cast<int>(i), .30f);
+            item->setPosition({(panelW - 30.f) / 2.f, contentH - rowH * (static_cast<float>(i) + .5f)});
+            list->m_contentLayer->addChild(item);
+        }
+        list->scrollToTop();
+        auto cancel = CCMenu::createWithItem(makeButton("Cancel", menu_selector(BuildGeodeApp::onCancelFieldPicker), 0, .36f));
+        cancel->setPosition({panelW / 2.f, 25.f});
+        panel->addChild(cancel);
+        m_dialog = overlay;
+    }
+
+    void onChooseObjectField(CCObject* sender) {
+        auto source = sender ? sender->getTag() : -1;
+        if (m_fieldTargetIndex < 0 || source < 0 ||
+            static_cast<std::size_t>(m_fieldTargetIndex) >= m_elements.size() ||
+            static_cast<std::size_t>(source) >= m_elements.size()) return;
+        recordUndo();
+        addVisualBlock("object " + std::to_string(m_fieldTargetIndex) + " " + std::to_string(source));
+        onCancelFieldPicker(nullptr);
+    }
+
+    void onCancelFieldPicker(CCObject*) {
+        if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
+        m_fieldBoolToggle = nullptr;
+        m_fieldTargetIndex = -1;
+    }
+
     void onBlockButtonPressed(CCObject*) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size() ||
             m_elements[m_selected].type != "Button") {
@@ -1252,8 +1377,8 @@ public:
         std::istringstream in(command);
         std::string op;
         in >> op;
-        if (op != "set" && op != "rename" && op != "visible" && op != "redirect" && op != "event" && op[0] != '#') {
-            FLAlertLayer::create("Invalid block", "Use set, rename, visible, redirect, event, or a # comment.", "OK")->show();
+        if (op != "set" && op != "rename" && op != "visible" && op != "redirect" && op != "event" && op != "bool" && op != "object" && op[0] != '#') {
+            FLAlertLayer::create("Invalid block", "Use set, rename, visible, redirect, bool, object, event, or a # comment.", "OK")->show();
             return;
         }
         m_visualBlocks[m_visualEditingIndex] = command;

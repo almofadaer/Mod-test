@@ -4,7 +4,7 @@ An in-game Geometry Dash mod development workspace for Android.
 
 ## Current version
 
-v0.6.15 — split Actions and Events palettes, fixed missing-texture zoom controls, and added executable Button pressed handlers.
+v0.6.16 — added checkbox-based Boolean fields and a compact object picker to Visual Coding.
 
 ## Included in this version
 
@@ -14,6 +14,7 @@ v0.6.15 — split Actions and Events palettes, fixed missing-texture zoom contro
 - Per-project Screen Manager with create, rename, delete, and active-screen switching.
 - `redirect SCREEN` script command.
 - Visual Coding split into Actions and Events palettes; Button pressed event handlers execute their following commands in Preview.
+- Boolean field blocks use a checkbox/toggler; object field blocks open a compact scrollable picker listing elements on the current screen.
 - Zoom controls and panning across the Visual Coding workspace.
 - Parent/child relationships for elements inside Layers and ScrollLayers.
 - Persistent element values and visibility.

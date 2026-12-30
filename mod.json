@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.15",
+  "version": "v0.6.16",
   "developer": "almofadaer",
-  "description": "Build.geode with split Visual Coding action/event palettes and executable button-pressed handlers.",
+  "description": "Build.geode with typed Boolean and object fields in Visual Coding.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

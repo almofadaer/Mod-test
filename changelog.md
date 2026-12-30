@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.6.16
+- Added a Boolean field block with a checkbox control.
+- Added a compact, scrollable object picker showing elements on the current screen.
+- Added `bool TARGET true|false` and `object TARGET SOURCE` script commands, including Preview event-handler support.
+
+
 ## v0.6.15
 - Split Visual Coding into Actions (left) and Events (right) palettes.
 - Replaced unavailable guessed zoom sprite frames with reliable text zoom controls.
