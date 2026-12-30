@@ -131,3 +131,7 @@
 
 ## v0.6.28
 - Fixed generated CMake setup for exported Android64 mods.
+
+
+## v0.6.29
+- Fixed CMakeLists generation in the remote export workflow.

@@ -82,3 +82,7 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 
 ## v0.6.28
 - Fixed the generated export project's Geode CMake setup.
+
+
+## v0.6.29
+- Corrected generated CMakeLists.txt using a complete Geode SDK project setup.
