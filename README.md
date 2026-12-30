@@ -78,3 +78,7 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 ## v0.6.27
 - Corrected generated workflow expressions and Geode CMake project setup for exported Android64 mods.
 - Generated mods now add a Geometry Dash bottom-menu button to open the exported screen layout.
+
+
+## v0.6.28
+- Fixed the generated export project's Geode CMake setup.

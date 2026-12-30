@@ -127,3 +127,7 @@
 ## v0.6.27
 - Fixed generated workflow expressions and Geode CMake configuration.
 - Generated mods expose a bottom-menu button to open the exported layout.
+
+
+## v0.6.28
+- Fixed generated CMake setup for exported Android64 mods.
