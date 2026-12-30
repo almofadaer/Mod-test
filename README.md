@@ -86,3 +86,7 @@ v0.6.25 — Added Editor Export, GitHub manifest upload, and remote workflow dis
 
 ## v0.6.29
 - Corrected generated CMakeLists.txt using a complete Geode SDK project setup.
+
+
+## v0.6.30
+- Fixed a WebRequest timeout type mismatch that blocked Android64 compilation.

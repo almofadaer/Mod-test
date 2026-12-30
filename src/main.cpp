@@ -789,7 +789,7 @@ public:
         std::string payload="{\"project\":\""+jsonEscape(m_project)+"\",\"modName\":\""+jsonEscape(modName)+"\",\"author\":\""+jsonEscape(author)+"\",\"screen\":\""+jsonEscape(m_activeScreen)+"\",\"elements\":[";
         for(std::size_t i=0;i<m_elements.size();++i){auto const&e=m_elements[i];if(i)payload+=",";payload+="{\"type\":\""+jsonEscape(e.type)+"\",\"name\":\""+jsonEscape(e.name)+"\",\"value\":\""+jsonEscape(e.value)+"\",\"visible\":"+std::string(e.visible?"true":"false")+",\"x\":"+fmt::format("{:.2f}",e.x)+",\"y\":"+fmt::format("{:.2f}",e.y)+",\"width\":"+fmt::format("{:.2f}",e.width)+",\"height\":"+fmt::format("{:.2f}",e.height)+"}";}
         payload+="],\"script\":\""+jsonEscape(m_script)+"\"}";
-        auto headers=[&](web::WebRequest request){return request.userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json").timeout(std::chrono::seconds(60));};
+        auto headers=[&](web::WebRequest request){return request.userAgent(fmt::format("Build.geode/{}",Mod::get()->getVersion().toVString())).header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28").header("Authorization","Bearer "+token).header("Content-Type","application/json");};
         auto workflowText=std::string(R"BGEOF(name: Build exported Geode mod
 on:
   workflow_dispatch:

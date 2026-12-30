@@ -135,3 +135,7 @@
 
 ## v0.6.29
 - Fixed CMakeLists generation in the remote export workflow.
+
+
+## v0.6.30
+- Fixed WebRequest timeout compilation error.
