@@ -1,6 +1,6 @@
 {
     "$schema": "https://raw.githubusercontent.com/geode-sdk/geode/main/mod.schema.json",
-    "geode": "6.2.0",
+    "geode": "v6.2.0",
     "gd": {
         "android": "2.2091",
         "win": "2.209",
@@ -9,7 +9,7 @@
     },
     "id": "almofadaer.mod-test",
     "name": "Build.geode",
-    "version": "v0.6.34",
+    "version": "v0.6.35",
     "developer": "almofadaer",
     "description": "Build.geode Visual Coding workspace powered by Alpha's UI Pack API.",
     "links": {
