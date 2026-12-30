@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.9
+
+- Replaced Undo and Redo text controls with Geometry Dash's native undo/redo sprites.
+- Added native on/off checkbox sprites for each element's Visible property.
+- Moved Inspector edit and visibility controls beside their corresponding property names.
+- Added native edit and delete sprites to the Inspector, plus sprite buttons for Preview, Script Editor, and Back.
+
 ## v0.6.8
 
 - Replaced the text-based Close button in the workspace header with Geometry Dash's standard X close-button sprite.

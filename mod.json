@@ -9,9 +9,9 @@
   },
   "id": "almofadaer.mod-test",
   "name": "Build.geode",
-  "version": "v0.6.8",
+  "version": "v0.6.9",
   "developer": "almofadaer",
-  "description": "Build.geode with a sprite-based X close button.",
+  "description": "Build.geode editor with native Geometry Dash UI sprites.",
   "links": {
     "source": "https://github.com/almofadaer/Mod-test"
   }

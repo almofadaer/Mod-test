@@ -43,6 +43,7 @@ class BuildGeodeApp final : public CCLayer {
     async::TaskHolder<web::WebResponse> m_packageTask;
     geode::TextInput* m_nameInput = nullptr;
     geode::TextInput* m_valueInput = nullptr;
+    bool m_editingName = false;
     CCLayer* m_dialog = nullptr;
 
     std::string projectKey() const { return "bg_project_" + safeKey(m_project) + "_elements"; }
@@ -66,6 +67,26 @@ class BuildGeodeApp final : public CCLayer {
         auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
         item->setTag(tag);
         return item;
+    }
+
+    CCMenuItemSpriteExtra* makeSpriteButton(char const* frame, char const* fallback, SEL_MenuHandler callback, int tag = 0, float scale = .55f) {
+        auto sprite = CCSprite::createWithSpriteFrameName(frame);
+        if (!sprite) return makeButton(fallback, callback, tag, .36f);
+        sprite->setScale(scale);
+        auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
+        item->setTag(tag);
+        return item;
+    }
+
+    CCMenuItemToggler* makeVisibleToggle(bool visible) {
+        auto offSprite = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+        auto onSprite = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+        if (!offSprite || !onSprite) return nullptr;
+        offSprite->setScale(.30f);
+        onSprite->setScale(.30f);
+        auto toggle = CCMenuItemToggler::create(offSprite, onSprite, this, menu_selector(BuildGeodeApp::onToggle));
+        toggle->toggle(visible);
+        return toggle;
     }
 
     CCMenuItemSpriteExtra* makeCloseButton() {
@@ -270,26 +291,47 @@ class BuildGeodeApp final : public CCLayer {
         inspector->addChild(label("INSPECTOR", 12, bodyH - 20.f, .31f));
         if (m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size()) {
             auto const& e = m_elements[m_selected];
-            inspector->addChild(label("TYPE: " + e.type, 12, bodyH - 54.f, .27f));
-            inspector->addChild(label("NAME: " + e.name, 12, bodyH - 80.f, .27f));
-            inspector->addChild(label("VALUE: " + e.value, 12, bodyH - 106.f, .27f));
-            inspector->addChild(label(std::string("VISIBLE: ") + (e.visible ? "YES" : "NO"), 12, bodyH - 132.f, .27f));
-            auto actions = CCMenu::create();
-            actions->addChild(makeButton("Edit Value", menu_selector(BuildGeodeApp::onEditValue), 0, .34f));
-            actions->addChild(makeButton("Toggle Visible", menu_selector(BuildGeodeApp::onToggle), 0, .34f));
-            actions->addChild(makeButton("Delete", menu_selector(BuildGeodeApp::onDelete), 0, .34f));
-            actions->alignItemsVerticallyWithPadding(7.f);
-            actions->setPosition({inspectorW / 2.f, bodyH * .34f});
-            inspector->addChild(actions);
+            auto addRowAction = [&](CCMenuItemSpriteExtra* item, float y) {
+                auto menu = CCMenu::createWithItem(item);
+                menu->setPosition({inspectorW - 23.f, y});
+                inspector->addChild(menu);
+            };
+            inspector->addChild(label("TYPE: " + e.type, 12, bodyH - 54.f, .25f));
+
+            auto nameText = label("NAME: " + e.name, 12, bodyH - 88.f, .23f);
+            auto nameMax = inspectorW - 62.f;
+            if (nameText->getContentSize().width * nameText->getScale() > nameMax)
+                nameText->setScale(nameMax / nameText->getContentSize().width);
+            inspector->addChild(nameText);
+            addRowAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditName), 0, .22f), bodyH - 88.f);
+
+            auto valueText = label("VALUE: " + e.value, 12, bodyH - 122.f, .23f);
+            if (valueText->getContentSize().width * valueText->getScale() > nameMax)
+                valueText->setScale(nameMax / valueText->getContentSize().width);
+            inspector->addChild(valueText);
+            addRowAction(makeSpriteButton("GJ_editBtn_001.png", "Edit", menu_selector(BuildGeodeApp::onEditValue), 0, .22f), bodyH - 122.f);
+
+            inspector->addChild(label("VISIBLE", 12, bodyH - 156.f, .25f));
+            auto visibleToggle = makeVisibleToggle(e.visible);
+            if (visibleToggle) {
+                auto toggleMenu = CCMenu::createWithItem(visibleToggle);
+                toggleMenu->setPosition({inspectorW - 23.f, bodyH - 156.f});
+                inspector->addChild(toggleMenu);
+            } else {
+                addRowAction(makeButton(e.visible ? "ON" : "OFF", menu_selector(BuildGeodeApp::onToggle), 0, .30f), bodyH - 156.f);
+            }
+
+            inspector->addChild(label("DELETE ELEMENT", 12, bodyH - 190.f, .23f));
+            addRowAction(makeSpriteButton("GJ_trashBtn_001.png", "Del", menu_selector(BuildGeodeApp::onDelete), 0, .36f), bodyH - 190.f);
         } else {
             inspector->addChild(label("Select an element", 12, bodyH - 58.f, .29f));
         }
         auto bottom = CCMenu::create();
-        bottom->addChild(makeButton("Undo", menu_selector(BuildGeodeApp::onUndo), 0, .32f));
-        bottom->addChild(makeButton("Redo", menu_selector(BuildGeodeApp::onRedo), 0, .32f));
-        bottom->addChild(makeButton("Preview", menu_selector(BuildGeodeApp::onPreview), 0, .32f));
-        bottom->addChild(makeButton("Script Editor", menu_selector(BuildGeodeApp::onScript), 0, .32f));
-        bottom->addChild(makeButton("Back to Projects", menu_selector(BuildGeodeApp::onBackHome), 0, .32f));
+        bottom->addChild(makeSpriteButton("GJ_undoBtn_001.png", "Undo", menu_selector(BuildGeodeApp::onUndo), 0, .62f));
+        bottom->addChild(makeSpriteButton("GJ_redoBtn_001.png", "Redo", menu_selector(BuildGeodeApp::onRedo), 0, .62f));
+        bottom->addChild(makeSpriteButton("GJ_playBtn_001.png", "Preview", menu_selector(BuildGeodeApp::onPreview), 0, .34f));
+        bottom->addChild(makeSpriteButton("GJ_editBtn_001.png", "Script", menu_selector(BuildGeodeApp::onScript), 0, .25f));
+        bottom->addChild(makeSpriteButton("GJ_backBtn_001.png", "Back", menu_selector(BuildGeodeApp::onBackHome), 0, .28f));
         bottom->alignItemsHorizontallyWithPadding(20.f);
         bottom->setPosition({win.width / 2.f, 30.f});
         m_pageRoot->addChild(bottom);
@@ -404,21 +446,22 @@ public:
         saveElements();
         showEditor();
     }
-    void onEditValue(CCObject*) {
+    void openElementTextEditor(bool editName) {
         if (m_selected < 0 || static_cast<std::size_t>(m_selected) >= m_elements.size()) return;
+        m_editingName = editName;
         auto win = CCDirector::sharedDirector()->getWinSize();
         auto layer = CCLayerColor::create({10, 20, 32, 245});
         layer->setContentSize(win);
         layer->setZOrder(100);
         addChild(layer);
-        auto title = CCLabelBMFont::create("EDIT ELEMENT VALUE", "bigFont.fnt");
+        auto title = CCLabelBMFont::create(editName ? "EDIT ELEMENT NAME" : "EDIT ELEMENT VALUE", "bigFont.fnt");
         title->setPosition({win.width / 2.f, win.height * .65f});
         title->setScale(.48f);
         layer->addChild(title);
-        m_valueInput = geode::TextInput::create(win.width * .55f, "Element value");
+        m_valueInput = geode::TextInput::create(win.width * .55f, editName ? "Element name" : "Element value");
         m_valueInput->setPosition({win.width / 2.f, win.height * .52f});
         m_valueInput->setMaxCharCount(100);
-        m_valueInput->setString(m_elements[m_selected].value);
+        m_valueInput->setString(editName ? m_elements[m_selected].name : m_elements[m_selected].value);
         layer->addChild(m_valueInput);
         auto menu = CCMenu::create();
         menu->addChild(makeButton("Save", menu_selector(BuildGeodeApp::onSaveValue), 0, .46f));
@@ -429,10 +472,19 @@ public:
         m_dialog = layer;
         m_valueInput->focus();
     }
+    void onEditValue(CCObject*) { openElementTextEditor(false); }
+    void onEditName(CCObject*) { openElementTextEditor(true); }
+
     void onSaveValue(CCObject*) {
         if (m_valueInput && m_selected >= 0 && static_cast<std::size_t>(m_selected) < m_elements.size()) {
+            auto edited = m_valueInput->getString();
+            if (edited.empty()) {
+                FLAlertLayer::create("Invalid value", "This property cannot be empty.", "OK")->show();
+                return;
+            }
             recordUndo();
-            m_elements[m_selected].value = m_valueInput->getString();
+            if (m_editingName) m_elements[m_selected].name = edited;
+            else m_elements[m_selected].value = edited;
             saveElements();
         }
         onCancelValue(nullptr);
@@ -440,6 +492,7 @@ public:
     void onCancelValue(CCObject*) {
         if (m_dialog) { m_dialog->removeFromParentAndCleanup(true); m_dialog = nullptr; }
         m_valueInput = nullptr;
+        m_editingName = false;
         showEditor();
     }
     void onPreview(CCObject*) { showPreview(); }
